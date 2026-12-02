@@ -1,0 +1,64 @@
+# ---------------------------------------------------------------------------
+# SSIDs from the network plan.
+#   "MyRouterFast"       -> Trusted, WPA2/WPA3 transition, visible
+#   "MyRouterFast-IoT"   -> IoT, WPA2. The plan wants a second password (PPSK) that
+#                   lands clients on Cameras. The provider has no PPSK support,
+#                   so add that key in the UniFi UI after the SSID exists; this
+#                   resource then ignores all changes so it can never strip it.
+#   "MyRouterFast-Guest" -> Guest, client isolation on
+# Passphrases come from Bitwarden, one secret each (TF_VAR_wifi_passphrase_*).
+# ---------------------------------------------------------------------------
+data "unifi_user_group" "default" {}
+data "unifi_ap_group" "default" {}
+
+locals {
+  wlans = {
+    home       = { name = var.ssid_base, network = "trusted", wpa3 = true, guest = false, passphrase = var.wifi_passphrase_trusted }
+    home_guest = { name = "${var.ssid_base}-Guest", network = "guest", wpa3 = true, guest = true, passphrase = var.wifi_passphrase_guest }
+  }
+}
+
+resource "unifi_wlan" "this" {
+  for_each = var.stage >= 3 ? local.wlans : {}
+
+  name          = each.value.name
+  security      = "wpapsk"
+  passphrase    = each.value.passphrase
+  network_id    = unifi_network.this[each.value.network].id
+  user_group_id = data.unifi_user_group.default.id
+  ap_group_ids  = [data.unifi_ap_group.default.id]
+
+  wpa3_support    = each.value.wpa3
+  wpa3_transition = each.value.wpa3
+  pmf_mode        = each.value.wpa3 ? "optional" : "disabled"
+
+  is_guest     = each.value.guest
+  l2_isolation = each.value.guest
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "unifi_wlan" "home_iot" {
+  count = var.stage >= 3 ? 1 : 0
+
+  name          = "${var.ssid_base}-IoT"
+  security      = "wpapsk"
+  passphrase    = var.wifi_passphrase_iot
+  network_id    = unifi_network.this["iot"].id
+  user_group_id = data.unifi_user_group.default.id
+  ap_group_ids  = [data.unifi_ap_group.default.id]
+
+  # Plain WPA2: many IoT devices cannot join WPA3 or PMF networks.
+  wpa3_support = false
+  pmf_mode     = "disabled"
+  wlan_bands   = ["2g", "5g"]
+
+  lifecycle {
+    prevent_destroy = true
+    # The Cameras PPSK key is added in the UI (no provider support). Ignore
+    # all drift so an update can never send a WLAN object without it.
+    ignore_changes = all
+  }
+}
