@@ -1,0 +1,16 @@
+# OpenTofu
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+.terraform.tfstate.lock.info
+
+# Never commit secrets or controller dumps
+*.secret
+.env
+.env.*
+discovery/
+__pycache__/
+# Generated from an offline mirror here (linux only); run `tofu init` on your machine and commit the real one.
+.terraform.lock.hcl

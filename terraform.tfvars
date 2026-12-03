@@ -1,0 +1,29 @@
+# Non-secret settings. Secrets come from Bitwarden via ./bin/tf (see README).
+
+# Rollout stage, raise one step at a time: 0 import only, 1 networks,
+# 2 zones + firewall, 3 SSIDs + reservations, 4 HomeBase port.
+stage = 0
+
+ssid_base = "MyRouterFast"
+
+homelab = {
+  vlan_id = 50
+  subnet  = "10.0.50.0/24"
+}
+
+haos = {
+  ip   = "10.0.20.10"
+  zone = "iot"
+  # mac = "aa:bb:cc:dd:ee:ff"  # set to create the DHCP reservation
+}
+
+lutron_bridge = {
+  # ip   = "10.0.20.x"  # Caseta Smart Bridge IP, needed for the HAOS policy
+  zone = "iot"
+  # mac  = "aa:bb:cc:dd:ee:ff"
+}
+
+homebase_port = {
+  # switch_mac  = "aa:bb:cc:dd:ee:ff"  # UniFi switch (or UCG Fiber) the HomeBase plugs into
+  # port_number = 5
+}

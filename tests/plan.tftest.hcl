@@ -1,0 +1,100 @@
+# Offline test: runs `tofu plan` against a mocked UniFi provider, so it needs
+# no controller and no credentials. Run with: tofu test
+mock_provider "unifi" {
+  mock_data "unifi_firewall_zone" {
+    defaults = { id = "000000000000000000000001", networks = [] }
+  }
+  mock_data "unifi_user_group" {
+    defaults = { id = "000000000000000000000002" }
+  }
+  mock_data "unifi_ap_group" {
+    defaults = { id = "000000000000000000000003" }
+  }
+}
+
+variables {
+  state_passphrase        = "test-only-passphrase-not-real"
+  wifi_passphrase_trusted = "x"
+  wifi_passphrase_iot     = "y"
+  wifi_passphrase_guest   = "z"
+  stage                   = 4
+}
+
+run "stage_0_creates_nothing" {
+  command = plan
+  variables {
+    stage = 0
+  }
+  assert {
+    condition     = length(unifi_network.this) == 0 && length(unifi_firewall_zone_policy.this) == 0 && length(unifi_wlan.this) == 0
+    error_message = "stage 0 must only import"
+  }
+}
+
+run "plan_network_plan" {
+  command = plan
+
+  assert {
+    condition     = length(unifi_network.this) == 5
+    error_message = "expected Trusted, IoT, Cameras, Guest, Homelab"
+  }
+  assert {
+    condition     = unifi_network.this["trusted"].multicast_dns && unifi_network.this["iot"].multicast_dns && !unifi_network.this["cameras"].multicast_dns
+    error_message = "mDNS should be on for Trusted and IoT only"
+  }
+  assert {
+    condition     = unifi_network.this["homelab"].vlan_id == 50 && unifi_network.this["homelab"].subnet == "10.0.50.1/24"
+    error_message = "Homelab network wrong"
+  }
+  assert {
+    condition     = unifi_firewall_zone_policy.this["homelab-to-trusted"].action == "BLOCK" && unifi_firewall_zone_policy.this["homelab-to-trusted"].connection_states == tolist(["NEW", "INVALID"])
+    error_message = "Homelab must be blocked from initiating to Trusted (new connections only)"
+  }
+  assert {
+    condition     = unifi_firewall_zone_policy.this["trusted-to-homelab"].action == "ALLOW" && unifi_firewall_zone_policy.this["trusted-to-homelab"].auto_allow_return_traffic
+    error_message = "Trusted must reach Homelab with return traffic"
+  }
+  assert {
+    condition     = length([for k, _ in unifi_firewall_zone_policy.this : k if startswith(k, "haos-to-lutron")]) == 0
+    error_message = "No Lutron policy until the bridge IP is set"
+  }
+  assert {
+    condition     = length(unifi_device.homebase_switch) == 0
+    error_message = "HomeBase port is skipped until switch MAC and port are set"
+  }
+  assert {
+    condition     = unifi_wlan.this["home"].name == "MyRouterFast" && unifi_wlan.home_iot[0].name == "MyRouterFast-IoT" && unifi_wlan.this["home_guest"].l2_isolation
+    error_message = "SSIDs wrong"
+  }
+}
+
+run "plan_haos_in_homelab_lutron_in_iot" {
+  command = plan
+
+  variables {
+    haos          = { ip = "10.0.50.20", zone = "homelab", mac = "AA:BB:CC:00:00:01" }
+    lutron_bridge = { ip = "10.0.20.30", zone = "iot" }
+    homebase_port = { switch_mac = "AA:BB:CC:00:00:99", port_number = 5 }
+    existing_port_overrides = {
+      "1" = { name = "Uplink", forward = "all" }
+    }
+  }
+
+  assert {
+    condition     = unifi_firewall_zone_policy.this["haos-to-lutron-8081"].destination.port == 8081
+    error_message = "HAOS -> Lutron policy missing"
+  }
+  assert {
+    condition     = contains(keys(unifi_firewall_zone_policy_order.this), "homelab>iot")
+    error_message = "Allow must be ordered before the Homelab -> IoT block"
+  }
+  assert {
+    condition     = length(unifi_device.homebase_switch[0].port_override) == 2
+    error_message = "Existing port overrides must be kept alongside the HomeBase port"
+  }
+  assert {
+    condition     = unifi_user.reservation["haos"].fixed_ip == "10.0.50.20"
+    error_message = "HAOS reservation missing"
+  }
+}
+
