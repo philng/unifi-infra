@@ -210,8 +210,66 @@ old config. Then bring OpenTofu's state back in line:
 mise run plan                   # shows what tofu would re-apply. Lower `stage` if you don't want that
 ```
 
-Keep snapshot folders somewhere safe, such as an encrypted disk or a Bitwarden
-attachment. Delete old ones when you no longer need them.
+### Off-site backups (encrypted, Google Drive)
+
+Each snapshot is also uploaded to Google Drive through an rclone **crypt**
+remote. Files and names are encrypted on your machine before upload, so Drive
+only ever stores ciphertext. The crypt keys live in Bitwarden. If the remote
+isn't set up, or Drive is unreachable, the upload prints a warning and the
+apply still runs, because the local snapshot already exists. Don't let a
+Drive hiccup stop a network change.
+
+**One-time setup:**
+
+1. Create the plain Drive remote (this opens a browser for the Google sign-in):
+   ```sh
+   rclone config create gdrive drive scope=drive.file
+   ```
+   `drive.file` limits rclone to files it creates. The OAuth token is saved in
+   `~/.config/rclone/rclone.conf` on your machine.
+2. Generate two strong random strings (a password and a salt) and store them in
+   **Bitwarden** as plain secrets, `UNIFI_BACKUP_PASSWORD` and
+   `UNIFI_BACKUP_SALT`. **If you lose these, the Drive backups can't be
+   decrypted**, so they live in your vault and not only in the project.
+3. Add the crypt remote to the Bitwarden project as secrets. `bws run` turns
+   them into rclone's environment config, and rclone needs the password values
+   *obscured*, so run `rclone obscure '<value>'` for each:
+
+   | Secret key | Value |
+   |---|---|
+   | `RCLONE_CONFIG_UNIFIBACKUP_TYPE` | `crypt` |
+   | `RCLONE_CONFIG_UNIFIBACKUP_REMOTE` | `gdrive:unifi-backups` |
+   | `RCLONE_CONFIG_UNIFIBACKUP_PASSWORD` | output of `rclone obscure '<UNIFI_BACKUP_PASSWORD>'` |
+   | `RCLONE_CONFIG_UNIFIBACKUP_PASSWORD2` | output of `rclone obscure '<UNIFI_BACKUP_SALT>'` |
+
+4. Check it: `mise run snapshot` should end with
+   `uploaded to unifibackup:<timestamp> (encrypted)`, and `mise run backup:list`
+   lists it.
+
+To use a different remote name, change `UNIFI_BACKUP_REMOTE` in `mise.toml`
+and the `RCLONE_CONFIG_<NAME>_*` keys to match.
+
+**To restore from Drive:**
+
+```sh
+mise run backup:list                          # timestamps on Drive
+mise run backup:restore -- 20261204T002441Z   # decrypts into snapshots/20261204T002441Z/
+```
+
+Then restore `controller.unf` as described above. On a fresh machine you only
+need mise, `rclone config create gdrive …` (step 1) and access to the
+Bitwarden project.
+
+### Second copy: UniFi cloud backup
+
+Also turn on the console's own backups as an independent copy. In the UniFi
+app, go to *Settings → Control Plane → Backups*, enable **Cloud Backups**, and
+keep **Automatic** local backups on (weekly or daily). Those are stored with
+your UI account and restore straight from the same screen. They don't depend
+on this repo, your laptop or Drive.
+
+Delete old local snapshot folders when you no longer need them. The encrypted
+Drive copies remain.
 
 ## Testing
 
@@ -252,7 +310,7 @@ mismatch.
 | `existing_imports.tf`, `existing.generated.tf` | generated at stage 0: everything else, read-only |
 | `scripts/discover.py` | read-only controller inventory, writes the import files |
 | `scripts/protect_generated.py` | adds `prevent_destroy`/`ignore_changes` and redacts secrets |
-| `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump |
+| `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/verify.py` | read-only post-apply check against the controller |
 | `bin/tf`, `bin/tf-env` | run `tofu` or any command with Bitwarden secrets injected |
 | `mise.toml` | pinned tools and tasks |
