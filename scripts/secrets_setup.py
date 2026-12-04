@@ -93,8 +93,11 @@ def parse_authorize(out):
     return json.dumps(data, separators=(",", ":"))
 
 
-def drive_token():
-    blob = base64.urlsafe_b64encode(json.dumps({"scope": "drive.file"}).encode()).decode().rstrip("=")
+def drive_token(client_id=None, client_secret=None):
+    opts = {"scope": "drive.file"}
+    if client_id and client_secret:  # your own Google OAuth client (README: Off-site backups)
+        opts.update(client_id=client_id, client_secret=client_secret)
+    blob = base64.urlsafe_b64encode(json.dumps(opts).encode()).decode().rstrip("=")
     print("\nOpening a browser to sign rclone in to Google Drive (scope: files rclone creates only)...")
     # stderr (the sign-in link) goes to the terminal; the token comes on stdout.
     r = subprocess.run(["rclone", "authorize", "drive", blob], stdout=subprocess.PIPE, text=True)
@@ -166,7 +169,10 @@ def main():
     salt = ensure("UNIFI_BACKUP_SALT", strong, "rclone crypt salt. Losing it = Drive backups unreadable.")
     ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_TYPE", lambda: "drive", "rclone Drive remote")
     ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_SCOPE", lambda: "drive.file", "rclone Drive remote")
-    ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_TOKEN", drive_token, "rclone Drive OAuth token")
+    ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_TOKEN",
+           lambda: drive_token(values.get(f"RCLONE_CONFIG_{DRIVE_REMOTE}_CLIENT_ID"),
+                               values.get(f"RCLONE_CONFIG_{DRIVE_REMOTE}_CLIENT_SECRET")),
+           "rclone Drive OAuth token")
     ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_TYPE", lambda: "crypt", "rclone crypt remote")
     # The Drive folder is plain config (UNIFI_BACKUP_DRIVE_PATH in mise.toml), set by bin/backup-path-env.
     ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_PASSWORD", lambda: obscure(pw), "rclone-obscured UNIFI_BACKUP_PASSWORD")

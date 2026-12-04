@@ -12,9 +12,10 @@ Writes snapshots/<UTC timestamp>/ (gitignored: it contains Wi-Fi passwords):
   reservations.json    clients with fixed IPs
   settings.json        site settings (mDNS, etc.)
 
-Then the folder is uploaded to an rclone crypt remote (Google Drive, encrypted
-client-side) named by $UNIFI_BACKUP_REMOTE (default "unifibackup"), into
-<remote>:<timestamp>/. If that remote isn't configured, or the upload fails,
+Then the folder is packed into one archive and uploaded to an rclone crypt
+remote (Google Drive, encrypted client-side) named by $UNIFI_BACKUP_REMOTE
+(default "unifibackup"), as <remote>:<timestamp>.tar.gz. One file instead of
+one per JSON dump: Drive is slow per file, not per byte. If that remote isn't configured, or the upload fails,
 it warns and carries on: the local snapshot already exists, so a Drive hiccup
 shouldn't block a network change. Pass --no-upload to skip it.
 
@@ -29,6 +30,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 
 sys.path.insert(0, os.path.dirname(__file__))
 from unifi_api import Client  # noqa: E402
@@ -44,8 +47,12 @@ def upload(folder, stamp):
         print(f"warning: rclone remote '{remote}:' not configured (see README, Off-site backups); "
               "snapshot NOT uploaded", file=sys.stderr)
         return
-    dest = f"{remote}:{stamp}"
-    r = subprocess.run(["rclone", "copy", folder, dest, "--stats-one-line", "-q"])
+    dest = f"{remote}:{stamp}.tar.gz"
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = os.path.join(tmp, f"{stamp}.tar.gz")
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(folder, arcname=stamp)
+        r = subprocess.run(["rclone", "copyto", archive, dest, "-q"])
     if r.returncode == 0:
         print(f"  uploaded to {dest} (encrypted)")
     else:

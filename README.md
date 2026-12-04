@@ -38,7 +38,8 @@ git pull && ./bootstrap.sh
    only until they're copied.
 5. `tofu init`, and checks the encrypted Drive backup remote
    (`mise run backup:move`, then `mise run backup:check`, which also creates
-   the `Backups/unifi-infra` folder on Drive on first run).
+   the `Backups/unifi-infra` folder on Drive on first run). Once the check has
+   passed, bootstrap skips it for 7 days.
 6. Stage 0: discovery (read-only, rerun every time so it picks up changes),
    generates and protects the read-only import config, then shows the plan.
 
@@ -397,7 +398,9 @@ apply still runs, because the local snapshot already exists. Don't let a
 Drive hiccup stop a network change.
 
 **Where:** the Drive folder `Backups/unifi-infra`, which holds one encrypted
-subfolder per snapshot plus `site/` for the site files and state. To use
+archive per snapshot (`<timestamp>.tar.gz`) plus `site/` for the site files
+and state (`site/<timestamp>.tar.gz` and `site/latest.tar.gz`). Each backup is
+a single file because Drive is slow per file, not per byte. To use
 another folder, change `UNIFI_BACKUP_DRIVE_PATH` in `mise.toml`, then move
 what's already there:
 
@@ -424,9 +427,26 @@ mise run backup:check
 ```
 
 It lists which rclone settings are in Bitwarden (names only), tests the
-Google sign-in, creates the backup folder on Drive if it's missing, and does an
-encrypted write, read and delete. On failure it prints rclone's own error and
-what to do. `./bootstrap.sh` runs the same check.
+Google sign-in while creating the backup folder on Drive if it's missing, then
+writes a small encrypted file (`.backup-check`, overwritten each time) and
+reads it back. That's three Drive calls, a few seconds each. On failure it
+prints rclone's own error and what to do. `./bootstrap.sh` runs the same
+check, but skips it for 7 days after it passes.
+
+**If Drive is slow:** each rclone call takes a few seconds on its own, mostly
+because every call refreshes the sign-in and Google throttles rclone's
+shared, built-in app. For the biggest speed-up, use your own Google app
+(optional, free):
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a
+   project, enable the **Google Drive API**, set up the **OAuth consent
+   screen** (External, add yourself as a test user, then *Publish app* so the
+   sign-in doesn't expire after 7 days), and create an **OAuth client ID** of
+   type *Desktop app*.
+2. In Bitwarden Secrets Manager, add `RCLONE_CONFIG_GDRIVE_CLIENT_ID` and
+   `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET` with those values, and delete
+   `RCLONE_CONFIG_GDRIVE_TOKEN` (a sign-in only works with the app that made it).
+3. Run `./bootstrap.sh`. It signs in to Drive again with your app.
 
 To use a different rclone remote name, change `UNIFI_BACKUP_REMOTE` in
 `mise.toml` and the `RCLONE_CONFIG_<NAME>_*` keys to match.
@@ -434,7 +454,7 @@ To use a different rclone remote name, change `UNIFI_BACKUP_REMOTE` in
 **To restore from Drive:**
 
 ```sh
-mise run backup:list                          # timestamps on Drive
+mise run backup:list                          # snapshots on Drive
 mise run backup:restore -- 20261204T002441Z   # decrypts into snapshots/20261204T002441Z/
 ```
 
@@ -505,6 +525,7 @@ mismatch.
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/backup_move.sh` | moves Drive backups to the configured folder (`mise run backup:move`) |
 | `bin/backup-path-env` | points the crypt remote at `UNIFI_BACKUP_DRIVE_PATH` (used by `bin/tf-env`) |
+| `scripts/backup_restore.sh` | downloads and decrypts one snapshot (`mise run backup:restore`) |
 | `scripts/backup_check.sh` | diagnoses the Drive backup remote (`mise run backup:check`) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/verify.py` | read-only post-apply check against the controller |
