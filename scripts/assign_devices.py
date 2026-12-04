@@ -67,10 +67,12 @@ def wifi_hint(net, ssid):
     }.get(net, f"{net} has no Wi-Fi: plug it in (or tag the VM) instead")
 
 
-def suggest(client, reserved_net=None):
+def suggest(client, reserved_net=None, vm_host=False):
     """(network, reason) for a client."""
     if reserved_net:
         return reserved_net, "reservation in this config"
+    if vm_host:
+        return "Default", "Proxmox host: stays on Default, its guests get VLAN tags"
     text = " ".join(str(client.get(k) or "") for k in ("name", "hostname", "oui")).lower()
     for net, rx in RULES:
         if re.search(rx, text):
@@ -127,6 +129,7 @@ def main():
         if name:
             reserved[mac.lower()] = name
 
+    hosts = move_ports.vm_hosts(clients)
     saved = load(FILE)
     assignments = dict(saved)
     print(f"{len(clients)} connected devices. Enter = suggestion, or t/i/c/g/h/d "
@@ -136,7 +139,7 @@ def main():
         current = net_names.get(cl.get("network_id")) or cl.get("network") or "?"
         if mac in saved and not a.all:
             continue
-        sug, why = suggest(cl, reserved.get(mac))
+        sug, why = suggest(cl, reserved.get(mac), mac in hosts)
         default = saved.get(mac, sug)
         where = "wired" if cl.get("is_wired") else f"Wi-Fi {cl.get('essid') or ''}".strip()
         print(f"{label(cl)}  [{cl.get('oui') or 'unknown vendor'}, {where}, now {current}]")

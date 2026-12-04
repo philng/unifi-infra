@@ -434,7 +434,12 @@ The host itself stays untagged on Default. Guests get a VLAN tag per network
    for it in `mise run devices:assign`. A tag you set by hand is left alone, and
    `mise run proxmox:tags -- --default-network none` skips unassigned guests.
    `mise run verify` fails for any Proxmox guest still on Default that you
-   didn't choose Default for. It shows the changes and asks first. If `vmbr0`
+   didn't choose Default for. A container with a fixed IP (set in Proxmox under
+   *Network*) keeps it when its VLAN changes, so it would sit on the new network
+   with an old address: `proxmox:tags` gives it its reserved address and the new
+   gateway (AdGuard: 192.168.50.53/24, gateway 192.168.50.1), or DHCP if it has
+   no reservation. A VM's fixed IP lives inside the VM, so set that there.
+   It shows the changes and asks first. If `vmbr0`
    isn't VLAN-aware yet it makes it so (the host's networking reloads for a few
    seconds and keeps its address), sets the tags, then offers to reboot the
    changed guests so they get an address on the new network. Rerunning it is
@@ -467,6 +472,9 @@ renews.
   set it in the UniFi app if you want AdGuard there too.
 * All DNS now depends on AdGuard: if it's down, names stop resolving. To go
   back to the gateway, set `adguard = { mac = "…", dhcp_dns = false }`.
+* `mise run verify` fails if AdGuard (or any reserved device) is connected
+  with a different address than its reservation, e.g. a container still on its
+  old fixed IP after moving to Homelab: `mise run proxmox:tags` fixes that.
 
 ## Keeping the repo safe to publish
 
