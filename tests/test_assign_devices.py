@@ -13,7 +13,8 @@ class Suggest(unittest.TestCase):
 
     def test_rules(self):
         self.check("Cameras", hostname="eufy-homebase", oui="Anker")
-        self.check("IoT", name="Living Room", oui="Sonos, Inc.")
+        self.check("Trusted", name="Living Room", oui="Sonos, Inc.")
+        self.check("Trusted", hostname="WiiM-Pro", oui="Linkplay Technology")
         self.check("IoT", hostname="Lutron-0123")
         self.check("Homelab", hostname="pve01", oui="Intel")
         self.check("Trusted", hostname="Philips-iPhone", oui="Apple, Inc.")
