@@ -285,7 +285,7 @@ Drive copies remain.
 
 ## Testing
 
-**What runs on every PR (GitHub Actions, `.github/workflows/ci.yml`)**,
+**What runs on every PR (GitHub Actions, `.github/workflows/ci.yml`; docs-only PRs are skipped, and nothing reruns on merge to save minutes)**,
 using the same pinned tools through `mise run check`:
 
 * `tofu fmt -check`: formatting
