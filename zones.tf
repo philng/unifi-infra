@@ -3,7 +3,7 @@
 #
 # Built-in zones (Internal, External, Hotspot) are only looked up, never
 # managed, so this config cannot rename or delete them. Default/Mgmt stays in
-# Internal. Guest-purpose networks land in Hotspot automatically.
+# Internal. Guest is put into Hotspot by its firewall_zone_id (networks.tf).
 # Each custom zone holds exactly one of our networks.
 # ---------------------------------------------------------------------------
 data "unifi_firewall_zone" "builtin" {

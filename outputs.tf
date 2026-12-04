@@ -35,9 +35,10 @@ output "expected" {
         mdns   = n.mdns
       }
     }
-    zones = var.stage < 3 ? {} : {
-      for k, z in local.custom_zones : z => [local.networks[k].name]
-    }
+    zones = var.stage < 3 ? {} : merge(
+      { for k, z in local.custom_zones : z => [local.networks[k].name] },
+      { (var.builtin_zone_names.hotspot) = [local.networks["guest"].name] },
+    )
     policies = var.stage < 3 ? [] : sort([for k, _ in local.policies : "tofu: ${k}"])
     wlans = var.stage < 4 ? {} : merge(
       { for k, w in local.wlans : w.name => local.networks[w.network].name },
