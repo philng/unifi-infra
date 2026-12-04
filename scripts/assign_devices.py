@@ -172,10 +172,14 @@ def main():
         print(f"  move  {lbl}: {dev.get('name') or dev.get('mac')} port {port} -> native network {net}")
     if not changes:
         print("No switch ports to change." + (" Rejoin the Wi-Fi devices above by hand." if wifi else ""))
+        if any("proxmox:tags" in n for n in notes):
+            print("Guests on a Proxmox host's port: run `mise run proxmox:tags` to tag them.")
         return
     if not a.yes and not move_ports.confirm("Change these ports? Those devices drop off for a moment."):
         sys.exit("No ports changed (your choices are saved).")
     move_ports.apply_changes(c, changes)
+    if any("proxmox:tags" in n for n in notes):
+        print("Guests on a Proxmox host's port: run `mise run proxmox:tags` to tag them.")
 
 
 if __name__ == "__main__":

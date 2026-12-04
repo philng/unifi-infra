@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Put Proxmox guests on their VLAN by setting each NIC's VLAN tag.
+
+    mise run proxmox:tags            # shows what it would change, asks first
+    mise run proxmox:tags -- --yes   # no questions (also reboots changed guests)
+
+Guests that share the Proxmox host's switch port can't be moved by switch port
+(`mise run ports:move` skips them). Instead, each guest NIC (VM or container)
+gets the VLAN tag of its network, matched by MAC:
+  * the network chosen in `mise run devices:assign` (device_assignments), else
+  * the network of its DHCP reservation in this config (Home Assistant, AdGuard).
+Default means no tag. Guests with neither are left alone, and so is the host.
+
+If a guest needs a tag and its bridge isn't VLAN-aware yet, the bridge is made
+VLAN-aware first. That briefly reloads the host's networking; the host keeps
+its untagged address, and the script waits for the API to come back (with
+recovery steps if it doesn't).
+
+Tag changes apply to running guests at once; changed guests are then rebooted
+(after asking) so they pick up an address on the new network.
+
+Needs PROXMOX_API_URL and PROXMOX_API_TOKEN in Bitwarden (mise run
+secrets:proxmox) and PROXMOX_INSECURE=true for the self-signed certificate.
+Safe to rerun: guests already on the right tag are skipped.
+"""
+import argparse
+import json
+import os
+import re
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(__file__))
+from unifi_api import Client  # noqa: E402
+import move_ports  # noqa: E402
+
+MAC_RX = re.compile(r"(?:^|,)(?:[a-z0-9]+=)?((?:[0-9a-f]{2}:){5}[0-9a-f]{2})(?:,|$)", re.I)
+# Bridge settings carried over when making a bridge VLAN-aware.
+BRIDGE_KEYS = ("cidr", "address", "netmask", "gateway", "cidr6", "address6", "netmask6", "gateway6",
+               "bridge_ports", "bridge_stp", "bridge_fd", "bridge_vids", "autostart", "comments", "mtu")
+
+
+class Proxmox:
+    def __init__(self):
+        self.url = os.environ.get("PROXMOX_API_URL", "").rstrip("/")
+        token = os.environ.get("PROXMOX_API_TOKEN")
+        if not self.url or not token:
+            sys.exit("Set PROXMOX_API_URL and PROXMOX_API_TOKEN in Bitwarden first: mise run secrets:proxmox "
+                     "(README, Proxmox).")
+        if not self.url.endswith("/api2/json"):
+            self.url += "/api2/json"
+        ctx = ssl.create_default_context()
+        if os.environ.get("PROXMOX_INSECURE", "true").lower() in ("1", "true", "yes"):
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+        self.ctx = ctx
+        self.headers = {"Authorization": f"PVEAPIToken={token}", "Accept": "application/json"}
+
+    def call(self, method, path, data=None, timeout=30):
+        body = urllib.parse.urlencode(data).encode() if data is not None else None
+        req = urllib.request.Request(self.url + path, data=body, method=method, headers=self.headers)
+        try:
+            with urllib.request.urlopen(req, context=self.ctx, timeout=timeout) as r:
+                return json.load(r).get("data")
+        except urllib.error.HTTPError as e:
+            sys.exit(f"Proxmox {method} {path}: HTTP {e.code} {e.reason}. "
+                     "Check the token's permissions (README, Proxmox).")
+
+    def get(self, path):
+        return self.call("GET", path)
+
+
+def nic_mac(value):
+    m = MAC_RX.search(value)
+    return m.group(1).lower() if m else None
+
+
+def nic_field(value, key):
+    m = re.search(rf"(?:^|,){key}=([^,]*)", value)
+    return m.group(1) if m else None
+
+
+def with_tag(value, tag):
+    """The NIC config string with tag set (tag=None removes it)."""
+    parts = [p for p in value.split(",") if not p.startswith("tag=")]
+    if tag is not None:
+        parts.append(f"tag={tag}")
+    return ",".join(parts)
+
+
+def plan(guests, targets, vlans, bridges):
+    """guests: [{node, kind, vmid, name, status, nics: {netN: str}}]; targets: MAC -> network name;
+    vlans: network name -> VLAN id (None = untagged); bridges: (node, name) -> vlan_aware.
+    Returns (nic_changes, bridges_to_enable, notes)."""
+    changes, enable, notes = [], set(), []
+    for g in guests:
+        for key, value in sorted(g["nics"].items()):
+            mac = nic_mac(value)
+            net = targets.get(mac)
+            if not net:
+                continue
+            if net not in vlans:
+                notes.append(f"{g['name']} {key}: network {net} not found on the controller, skipped")
+                continue
+            want = vlans[net]
+            have = nic_field(value, "tag")
+            have = int(have) if have and have.isdigit() else None
+            if have == want:
+                notes.append(f"{g['name']} {key}: already on {net}")
+                continue
+            bridge = nic_field(value, "bridge") or "vmbr0"
+            if want is not None and not bridges.get((g["node"], bridge), False):
+                enable.add((g["node"], bridge))
+            changes.append({"guest": g, "key": key, "value": with_tag(value, want), "net": net, "tag": want,
+                            "bridge": bridge})
+    return changes, sorted(enable), notes
+
+
+def collect(px):
+    guests, bridges = [], {}
+    for node in px.get("/nodes"):
+        n = node["node"]
+        for iface in px.get(f"/nodes/{n}/network") or []:
+            if iface.get("type") == "bridge":
+                bridges[(n, iface["iface"])] = bool(iface.get("bridge_vlan_aware"))
+        for kind in ("qemu", "lxc"):
+            for g in px.get(f"/nodes/{n}/{kind}") or []:
+                if g.get("template"):
+                    continue
+                cfg = px.get(f"/nodes/{n}/{kind}/{g['vmid']}/config") or {}
+                nics = {k: v for k, v in cfg.items() if re.fullmatch(r"net\d+", k)}
+                guests.append({"node": n, "kind": kind, "vmid": g["vmid"], "name": g.get("name") or str(g["vmid"]),
+                               "status": g.get("status"), "nics": nics})
+    return guests, bridges
+
+
+def enable_vlan_aware(px, node, bridge):
+    cur = px.get(f"/nodes/{node}/network/{bridge}") or {}
+    data = {k: cur[k] for k in BRIDGE_KEYS if cur.get(k) not in (None, "")}
+    data.update(type="bridge", bridge_vlan_aware=1)
+    px.call("PUT", f"/nodes/{node}/network/{bridge}", data)
+    print(f"  ...  reloading networking on {node} (the host may drop for a few seconds)")
+    try:
+        px.call("PUT", f"/nodes/{node}/network", {}, timeout=60)
+    except (OSError, SystemExit):
+        pass  # the reload can cut this very connection; check below
+    for _ in range(20):
+        time.sleep(3)
+        try:
+            ok = px.call("GET", f"/nodes/{node}/network/{bridge}", timeout=5)
+        except (OSError, SystemExit):
+            continue
+        if ok and ok.get("bridge_vlan_aware"):
+            print(f"  done  {node} {bridge} is VLAN-aware")
+            return
+    sys.exit(f"{node} didn't come back with {bridge} VLAN-aware within a minute. On the Proxmox console: "
+             f"check /etc/network/interfaces (remove `bridge-vlan-aware yes` from {bridge} to undo) and run "
+             "`ifreload -a`. Nothing else was changed.")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--yes", action="store_true", help="apply and reboot changed guests without asking")
+    a = ap.parse_args()
+    exp = json.load(sys.stdin)
+
+    c = Client()
+    networks = c.get(c.v1 + "/rest/networkconf")
+    vlans = {}
+    for n in networks:
+        if n.get("purpose") in ("wan", "vpn-client", "remote-user-vpn", "site-vpn"):
+            continue
+        vlan = n.get("vlan") if n.get("vlan_enabled") else None
+        vlans[n.get("name")] = int(vlan) if vlan not in (None, "") else None
+    targets = {}
+    for mac, ip in (exp.get("reservations") or {}).items():
+        name, _ = move_ports.network_for(ip, networks)
+        if name:
+            targets[mac.lower()] = name
+    targets.update({m.lower(): n for m, n in (exp.get("device_assignments") or {}).items()})
+
+    px = Proxmox()
+    guests, bridges = collect(px)
+    changes, enable, notes = plan(guests, targets, vlans, bridges)
+    for n in notes:
+        print(f"  skip  {n}")
+    for node, bridge in enable:
+        print(f"  host  {node}: make {bridge} VLAN-aware (networking reloads briefly)")
+    for ch in changes:
+        g = ch["guest"]
+        tag = f"tag {ch['tag']}" if ch["tag"] is not None else "no tag"
+        print(f"  tag   {g['name']} ({g['kind']} {g['vmid']}) {ch['key']} -> {ch['net']} ({tag})")
+    if not changes:
+        print("Nothing to change.")
+        return
+    if not a.yes and not move_ports.confirm("Apply? Those guests lose their connection for a moment."):
+        sys.exit("Nothing changed.")
+
+    for node, bridge in enable:
+        enable_vlan_aware(px, node, bridge)
+    for ch in changes:
+        g = ch["guest"]
+        px.call("PUT", f"/nodes/{g['node']}/{g['kind']}/{g['vmid']}/config", {ch["key"]: ch["value"]})
+        print(f"  done  {g['name']} {ch['key']} -> {ch['net']}")
+
+    running = {(ch["guest"]["node"], ch["guest"]["kind"], ch["guest"]["vmid"]): ch["guest"]["name"]
+               for ch in changes if ch["guest"]["status"] == "running"}
+    if running and (a.yes or move_ports.confirm("Reboot the changed guests so they get an address on the new "
+                                                 "network?")):
+        for (node, kind, vmid), name in running.items():
+            px.call("POST", f"/nodes/{node}/{kind}/{vmid}/status/reboot", {})
+            print(f"  reboot {name}")
+    elif running:
+        print("Not rebooted: they keep their old address until their DHCP lease renews.")
+    print("\nThen run `mise run verify`.")
+
+
+if __name__ == "__main__":
+    main()
