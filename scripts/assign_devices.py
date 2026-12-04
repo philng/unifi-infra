@@ -7,8 +7,9 @@
 For each connected client it shows the name, vendor, current network and
 whether it is wired, plus a suggested network (from this config's
 reservations, then the name and vendor: cameras -> Cameras, smart-home gear
-and TVs -> IoT (Apple TV and HomePod -> Trusted), servers and VMs -> Homelab, phones and laptops -> Trusted,
-UniFi gear stays on Default, anything unknown -> IoT). Press Enter to accept
+and TVs -> IoT, players your phone controls (Apple TV, HomePod, WiiM, Sonos,
+Chromecast) -> Trusted, servers and VMs -> Homelab, phones and laptops ->
+Trusted, UniFi gear stays on Default, anything unknown -> IoT). Press Enter to accept
 or type another network.
 
 Choices are saved in device_assignments.auto.tfvars.json (gitignored, backed
@@ -40,13 +41,15 @@ SHORT = {"t": "Trusted", "i": "IoT", "c": "Cameras", "g": "Guest", "h": "Homelab
 RULES = [
     ("Default", r"ubiquiti|unifi|\bu6\b|\bu7\b|\busw\b|\bucg\b"),
     # Phones and laptops before vendor rules, so "Philips-iPhone" isn't a Philips Hue.
-    # Apple TV and HomePod too: AirPlay, the Remote and the HomeKit hub need them to
-    # reach your phones, which the IoT -> Trusted block stops.
-    ("Trusted", r"iphone|ipad|macbook|imac|pixel|galaxy|android|laptop|thinkpad|surface|apple ?tv|appletv|homepod"),
+    # Players your phone controls too (Apple TV, HomePod, WiiM, Sonos, Chromecast): AirPlay,
+    # Cast, UPnP and their apps need them to reach your phone (and use discovery the mDNS
+    # reflector doesn't carry), which the IoT -> Trusted block stops.
+    ("Trusted", r"iphone|ipad|macbook|imac|pixel|galaxy|android|laptop|thinkpad|surface|apple ?tv|appletv|homepod"
+                r"|wiim|linkplay|sonos|chromecast"),
     ("Cameras", r"camera|\bcam\b|doorbell|eufy|homebase|arlo|wyze|reolink|hikvision|dahua|amcrest|blink|\bring\b"),
     ("Homelab", r"proxmox|\bpve|truenas|\bnas\b|synology|qnap|server|docker|k3s|k8s|raspberry|\bpi\b|ubuntu|debian"
                 r"|unraid|homelab|\bvm\b|adguard|pi-?hole"),
-    ("IoT", r"lutron|caseta|\bhue\b|signify|philips|tp-?link|kasa|tapo|shelly|espressif|tuya|sonos|roku|chromecast"
+    ("IoT", r"lutron|caseta|\bhue\b|signify|philips|tp-?link|kasa|tapo|shelly|espressif|tuya|roku"
             r"|google home|\bnest\b|echo|amazon|ecobee|lifx|wemo|belkin|myq|chamberlain|tv\b|television|vizio|samsung tv"
             r"|lg ?electronics|printer|epson|brother|canon|homeassistant|home assistant|smartthings|switchbot|meross"
             r"|govee|wiz|tesla|rachio|august|yale|nanoleaf|ikea|tradfri|xiaomi|roborock|irobot|roomba"),

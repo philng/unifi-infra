@@ -391,9 +391,10 @@ It lists every connected device with its vendor, current network and whether
 it's wired, and suggests a network: the reservations in this config first,
 then by name and vendor (cameras → Cameras, smart-home gear and TVs → IoT,
 servers and VMs → Homelab, phones and laptops → Trusted, UniFi gear stays on
-Default, anything unknown → IoT). Apple TVs and HomePods go on **Trusted**, not
-IoT: AirPlay, the Remote and the HomeKit hub need them to reach your phones,
-and IoT can't start connections to Trusted. Press Enter to accept, or type `t`, `i`,
+Default, anything unknown → IoT). Players your phone controls (Apple TV,
+HomePod, WiiM, Sonos, Chromecast) go on **Trusted**, not IoT: AirPlay, Cast and
+their apps need them to reach your phone, and IoT can't start connections to
+Trusted. Press Enter to accept, or type `t`, `i`,
 `c`, `g`, `h`, `d` (or `s` to skip). Your choices are saved in
 `device_assignments.auto.tfvars.json` (gitignored, backed up with the site
 files), and `mise run verify` checks them from then on.
