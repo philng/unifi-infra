@@ -101,7 +101,7 @@ def plan_targets(targets, clients, devices, admin_ip):
             notes.append(f"{label}: {where} is an uplink, skipped")
         elif len(port_users.get(key, [])) > 1:
             notes.append(f"{label}: {where} has {len(port_users[key])} clients (another switch or a VM host), "
-                         "skipped. For a Proxmox VM, set its VLAN tag instead (README, stage 4)")
+                         "skipped. For a Proxmox guest, run `mise run proxmox:tags` instead")
         elif admin_port == key:
             notes.append(f"{label}: {where} is the port this computer is on, skipped")
         elif override.get("native_networkconf_id") == net_id:

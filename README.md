@@ -258,7 +258,7 @@ the repo changed.
 stage. Set the highest stage you're ready for and run the same loop once; the
 plan includes everything from the earlier stages. Do the manual steps of each
 stage you skipped afterwards (stage 4: `mise run wifi:ppsk`, `mise run ports:move` for the Caséta bridge,
-and the Home Assistant VM tag). Stage 5 needs `homebase_port` set first, so stop at 4 until
+and `mise run proxmox:tags` for the Home Assistant VM). Stage 5 needs `homebase_port` set first, so stop at 4 until
 you have it. The stop rule above still applies.
 
 ### Stage 0: import existing config (no changes to the network)
@@ -366,12 +366,13 @@ addresses. Then:
      the switch port the bridge is plugged into from the controller's client
      list, shows what it would change, and after you confirm sets that port's
      native network to IoT. It skips uplinks, ports with several devices on
-     them (like a Proxmox host), the port your computer is on, and Wi-Fi
+     them (like a Proxmox host; its guests: `mise run proxmox:tags`), the port your computer is on, and Wi-Fi
      devices. Rerunning it is safe. Power-cycle the bridge if it doesn't get
      its new address within a minute.
-   * Home Assistant (gets 192.168.20.10): if it's a Proxmox VM, set its network
-     device's VLAN tag to `20` (*VM → Hardware → Network Device*) and reboot it;
-     on bare metal, `mise run ports:move` handles it like the bridge.
+   * Home Assistant (gets 192.168.20.10): if it's a Proxmox VM,
+     `mise run proxmox:tags` sets its VLAN tag to `20` and reboots it (see
+     [Proxmox](#proxmox) for the one-time token); on bare metal,
+     `mise run ports:move` handles it like the bridge.
    * Once they're on IoT, reboot each one (or renew its lease) so it picks up
      the fixed address. `homeassistant.local` keeps working, since mDNS is on.
      Check the Lutron integration in Home Assistant afterwards: if it was set
@@ -412,7 +413,27 @@ switch or UCG Fiber port, with no unmanaged switch in between.
 ### Proxmox
 
 Leave the Proxmox host's switch port on the default *Allow All* profile (trunk).
-Make `vmbr0` VLAN-aware and give guests VLAN tag `50`.
+The host itself stays untagged on Default. Guests get a VLAN tag per network
+(IoT `20`, Homelab `50`, and so on), which this repo sets for you:
+
+1. **Create an API token** in the Proxmox web UI: *Datacenter → Permissions →
+   API Tokens → Add*, user `root@pam`, token ID `unifi-infra`, untick
+   *Privilege Separation* (so it can change the bridge and guests), *Add*.
+   Copy the secret; it's shown only once.
+2. **Save it in Bitwarden:** `mise run secrets:proxmox` (asks for the URL,
+   e.g. `https://<proxmox-host>:8006`, the token ID and the secret).
+3. **Tag the guests:** `mise run proxmox:tags`. Each guest NIC is matched by
+   MAC to the network you picked in `mise run devices:assign`, or to its
+   reservation here (Home Assistant → IoT, AdGuard → Homelab); guests with
+   neither are left alone. It shows the changes and asks first. If `vmbr0`
+   isn't VLAN-aware yet it makes it so (the host's networking reloads for a few
+   seconds and keeps its address), sets the tags, then offers to reboot the
+   changed guests so they get an address on the new network. Rerunning it is
+   safe.
+
+If the host doesn't come back after the bridge change, open the Proxmox console,
+remove `bridge-vlan-aware yes` from `vmbr0` in `/etc/network/interfaces` and run
+`ifreload -a`.
 
 ### AdGuard Home (DNS)
 
@@ -671,6 +692,8 @@ mismatch.
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
 | `scripts/move_ports.py` | moves wired reserved devices to their network by their switch port (`mise run ports:move`) |
 | `scripts/assign_devices.py` | suggests and applies a network for each connected device (`mise run devices:assign`) |
+| `scripts/proxmox_tags.py` | sets Proxmox guests' VLAN tags (`mise run proxmox:tags`) |
+| `scripts/proxmox_secret.py` | saves the Proxmox API token in Bitwarden (`mise run secrets:proxmox`) |
 | `scripts/set_stage.py` | sets the rollout stage in `site.auto.tfvars` (`mise run stage -- <n>`) |
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/backup_move.sh` | moves Drive backups to the configured folder (`mise run backup:move`) |
