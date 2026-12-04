@@ -27,20 +27,11 @@ import datetime
 import json
 import os
 import shutil
-import ssl
 import subprocess
 import sys
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(__file__))
-from discover import get  # noqa: E402
-
-
-def ctx(insecure):
-    c = ssl.create_default_context()
-    if insecure:
-        c.check_hostname, c.verify_mode = False, ssl.CERT_NONE
-    return c
+from unifi_api import Client  # noqa: E402
 
 
 def upload(folder, stamp):
@@ -68,13 +59,8 @@ def main():
     ap.add_argument("--out-dir", default=os.path.join(os.path.dirname(__file__), "..", "snapshots"))
     a = ap.parse_args()
 
-    api = os.environ.get("UNIFI_API", "").rstrip("/")
-    key = os.environ.get("UNIFI_API_KEY")
-    site = os.environ.get("UNIFI_SITE", "default")
-    insecure = os.environ.get("UNIFI_INSECURE", "").lower() in ("1", "true", "yes")
-    if not api or not key:
-        sys.exit("UNIFI_API and UNIFI_API_KEY must be set (run via mise/bws).")
-    base, v1, v2 = api + "/proxy/network", f"/api/s/{site}", f"/v2/api/site/{site}"
+    c = Client()
+    v1, v2 = c.v1, c.v2
 
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = os.path.abspath(os.path.join(a.out_dir, stamp))
@@ -93,7 +79,7 @@ def main():
     }
     for name, (path, shape) in dumps.items():
         try:
-            data = get(base, key, path, insecure)
+            data = c.get(path)
         except Exception as e:  # e.g. ZBF endpoints before migration
             print(f"warning: {name}: {e}", file=sys.stderr)
             continue
@@ -103,17 +89,8 @@ def main():
 
     unf_ok = False
     try:
-        req = urllib.request.Request(
-            base + v1 + "/cmd/backup",
-            data=json.dumps({"cmd": "backup", "days": 0}).encode(),
-            headers={"X-API-KEY": key, "Content-Type": "application/json", "Accept": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, context=ctx(insecure), timeout=300) as r:
-            url = json.load(r)["data"][0]["url"]
-        dl = urllib.request.Request(base + url, headers={"X-API-KEY": key})
-        with urllib.request.urlopen(dl, context=ctx(insecure), timeout=300) as r, open(os.path.join(out, "controller.unf"), "wb") as f:
-            f.write(r.read())
+        url = c.post(v1 + "/cmd/backup", {"cmd": "backup", "days": 0})["data"][0]["url"]
+        c.download(url, os.path.join(out, "controller.unf"))
         unf_ok = os.path.getsize(os.path.join(out, "controller.unf")) > 0
         print("  saved controller.unf")
     except Exception as e:
