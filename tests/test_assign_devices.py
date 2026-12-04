@@ -17,6 +17,8 @@ class Suggest(unittest.TestCase):
         self.check("IoT", hostname="Lutron-0123")
         self.check("Homelab", hostname="pve01", oui="Intel")
         self.check("Trusted", hostname="Philips-iPhone", oui="Apple, Inc.")
+        self.check("Trusted", name="Living Room Apple TV", oui="Apple, Inc.")
+        self.check("Trusted", hostname="HomePod-Kitchen", oui="Apple, Inc.")
         self.check("Default", name="U7 Pro", oui="Ubiquiti Inc")
         self.check("IoT", hostname="", oui="")  # unknown: safest guess
 
