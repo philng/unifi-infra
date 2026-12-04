@@ -93,7 +93,7 @@ def parse_authorize(out):
     return json.dumps(data, separators=(",", ":"))
 
 
-def drive_token(client_id=None, client_secret=None):
+def drive_token(client_id=None, client_secret=None, rerun="mise run secrets:setup"):
     opts = {"scope": "drive.file"}
     if client_id and client_secret:  # your own Google OAuth client (README: Off-site backups)
         opts.update(client_id=client_id, client_secret=client_secret)
@@ -103,8 +103,8 @@ def drive_token(client_id=None, client_secret=None):
     r = subprocess.run(["rclone", "authorize", "drive", blob], stdout=subprocess.PIPE, text=True)
     token = None if r.returncode else parse_authorize(r.stdout)
     if not token:
-        sys.exit("rclone authorize did not return a token. Secrets created so far are kept; "
-                 "rerun `mise run secrets:setup` to continue.")
+        sys.exit("rclone authorize did not return a token. Secrets saved so far are kept; "
+                 f"rerun `{rerun}` to continue.")
     return token
 
 
