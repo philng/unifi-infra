@@ -56,8 +56,22 @@ run "plan_network_plan" {
     error_message = "Homelab network wrong"
   }
   assert {
-    condition     = unifi_firewall_zone_policy.this["homelab-to-trusted"].action == "BLOCK" && unifi_firewall_zone_policy.this["homelab-to-trusted"].connection_states == tolist(["NEW", "INVALID"])
-    error_message = "Homelab must be blocked from initiating to Trusted (new connections only)"
+    condition     = unifi_firewall_zone_policy.this["homelab-to-trusted"].action == "BLOCK" && unifi_firewall_zone_policy.this["homelab-to-trusted"].connection_state_type == "ALL"
+    error_message = "Homelab must be blocked from initiating to Trusted"
+  }
+  assert {
+    condition = (
+      unifi_firewall_zone_policy.this["homelab-to-trusted-replies"].action == "ALLOW" &&
+      unifi_firewall_zone_policy.this["homelab-to-trusted-replies"].connection_state_type == "RESPOND_ONLY" &&
+      !unifi_firewall_zone_policy.this["homelab-to-trusted-replies"].auto_allow_return_traffic &&
+      join(",", local.policy_pairs["homelab>trusted"]) == "homelab-to-trusted-replies,homelab-to-trusted" &&
+      contains(keys(unifi_firewall_zone_policy_order.this), "homelab>trusted")
+    )
+    error_message = "Replies from Homelab to Trusted must be allowed, ordered before the block"
+  }
+  assert {
+    condition     = alltrue([for k, p in unifi_firewall_zone_policy.this : !p.auto_allow_return_traffic if endswith(k, "-to-external")])
+    error_message = "The controller rejects auto return traffic towards External"
   }
   assert {
     condition     = unifi_firewall_zone_policy.this["trusted-to-homelab"].action == "ALLOW" && unifi_firewall_zone_policy.this["trusted-to-homelab"].auto_allow_return_traffic

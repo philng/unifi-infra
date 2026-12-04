@@ -1,9 +1,13 @@
 # ---------------------------------------------------------------------------
 # Zone-based firewall policies.
 #
-# "Cannot initiate" rules block only NEW/INVALID connections, so replies to
-# connections opened from the other side still flow. Allow rules also set
-# auto_allow_return_traffic so the controller adds the return policy.
+# "Cannot initiate" rules are a pair: "<src>-to-<dst>-replies" allows return
+# traffic only (RESPOND_ONLY), then "<src>-to-<dst>" blocks everything else, so
+# replies to connections opened from the other side still flow. The order is
+# pinned by unifi_firewall_zone_policy_order. (Matching NEW/INVALID with
+# connection_states isn't usable: provider 1.1.0 reads it back as null.)
+# Allow rules set auto_allow_return_traffic so the controller adds the return
+# policy, except towards External, where the controller rejects it.
 #
 # Intent (from the network plan + Homelab ask):
 #   1. Trusted -> everything: allow
@@ -18,7 +22,7 @@
 locals {
   home_zones = ["internal", "trusted", "iot", "cameras", "homelab"]
 
-  block_new = { states = ["NEW", "INVALID"] }
+  block_new = { replies = true }
 
   base_policies = merge(
     # 1. Trusted -> all
@@ -80,7 +84,14 @@ locals {
     }
   )
 
-  policies = merge(local.base_policies, local.lutron_policies)
+  # Each "cannot initiate" block gets its return-traffic-only allow.
+  reply_policies = {
+    for k, p in local.base_policies : "${k}-replies" => {
+      action = "ALLOW", src = p.src, dst = p.dst, respond_only = true
+    } if try(p.replies, false)
+  }
+
+  policies = merge(local.base_policies, local.reply_policies, local.lutron_policies)
 
   # Order inside each zone pair: specific allows run before blocks.
   policy_pairs = {
@@ -102,10 +113,9 @@ resource "unifi_firewall_zone_policy" "this" {
   protocol    = try(each.value.protocol, "all")
   ip_version  = "BOTH"
 
-  auto_allow_return_traffic = each.value.action == "ALLOW"
+  auto_allow_return_traffic = each.value.action == "ALLOW" && each.value.dst != "external" && !try(each.value.respond_only, false)
 
-  connection_state_type = can(each.value.states) ? "CUSTOM" : "ALL"
-  connection_states     = try(each.value.states, null)
+  connection_state_type = try(each.value.respond_only, false) ? "RESPOND_ONLY" : "ALL"
 
   source = {
     zone_id = local.zone_ids[each.value.src]
@@ -119,8 +129,8 @@ resource "unifi_firewall_zone_policy" "this" {
   }
 }
 
-# Pin order only for pairs that mix allows and blocks (e.g. HAOS -> Lutron
-# when HAOS sits in Homelab and the bridge in IoT).
+# Pin order for pairs that mix allows and blocks (every "cannot initiate" pair,
+# and HAOS -> Lutron when HAOS sits in Homelab and the bridge in IoT).
 resource "unifi_firewall_zone_policy_order" "this" {
   for_each = var.stage < 3 ? {} : {
     for pair, keys in local.policy_pairs : pair => keys
