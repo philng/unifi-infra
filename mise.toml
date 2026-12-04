@@ -18,6 +18,18 @@ UNIFI_BACKUP_REMOTE = "unifibackup"
 # Drive folder for the encrypted backups. After changing it, run
 # `mise run backup:move -- <old/folder>` (README: Off-site backups).
 UNIFI_BACKUP_DRIVE_PATH = "Backups/unifi-infra"
+# rclone: never prompt, give up on a stalled connection instead of waiting,
+# keep retries short, and print a progress line every 15s on long transfers.
+RCLONE_ASK_PASSWORD = "false"
+RCLONE_CONTIMEOUT = "15s"
+RCLONE_TIMEOUT = "60s"
+RCLONE_RETRIES = "2"
+RCLONE_LOW_LEVEL_RETRIES = "3"
+RCLONE_STATS = "15s"
+RCLONE_STATS_ONE_LINE = "true"
+RCLONE_STATS_LOG_LEVEL = "NOTICE"
+# Upper limit for one Drive upload/download in the backup scripts.
+UNIFI_BACKUP_TIMEOUT = "300"
 
 # ---------- offline checks (no controller, no secrets) ----------
 

@@ -52,7 +52,13 @@ def upload(folder, stamp):
         archive = os.path.join(tmp, f"{stamp}.tar.gz")
         with tarfile.open(archive, "w:gz") as tar:
             tar.add(folder, arcname=stamp)
-        r = subprocess.run(["rclone", "copyto", archive, dest, "-q"])
+        limit = int(os.environ.get("UNIFI_BACKUP_TIMEOUT", "300"))
+        try:
+            r = subprocess.run(["rclone", "copyto", archive, dest], stdin=subprocess.DEVNULL, timeout=limit)
+        except subprocess.TimeoutExpired:
+            print(f"warning: upload to {dest} took over {limit}s and was stopped; local copy kept "
+                  "(diagnose: mise run backup:check)", file=sys.stderr)
+            return
     if r.returncode == 0:
         print(f"  uploaded to {dest} (encrypted)")
     else:
