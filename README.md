@@ -126,8 +126,12 @@ from the CLI, and UniFi credentials come from the console.
 Use **one** of these. Every tool (the provider, `discover`, `snapshot`,
 `verify`) picks up whichever is in Bitwarden.
 
-* **API key (preferred):** *Settings → Control Plane → Integrations → Create
-  API Key*. Not every console or firmware offers this.
+* **API key (preferred):** open the **Network** app on the console (not
+  unifi.ui.com's *Site Manager*, whose keys are for the cloud API and won't
+  work), then *Settings → Control Plane → Integrations → Create API Key*.
+  Needs UniFi Network 9.0.108 or later; if *Integrations* is missing, update
+  the Network app first. Sign in as the Owner or a Super Admin. The key is
+  shown only once, so paste it straight into `mise run secrets:setup`.
 * **Local admin account:** if there's no API key option, the console **Owner**
   creates a dedicated account under *Admins & Users → Create New Admin*. It
   must be a **local-only** account (*Restrict to Local Access Only*, not a UI
