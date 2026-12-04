@@ -104,8 +104,10 @@ def main():
     ensure("UNIFI_API", lambda: ask("UniFi console URL", "https://192.168.1.1"), "Console URL, no /api")
     ensure("UNIFI_API_KEY", lambda: ask("UniFi API key (Settings > Control Plane > Integrations)", secret=True), "UniFi Network API key")
     ensure("UNIFI_INSECURE", lambda: ask("Console uses its self-signed certificate? (true/false)", "true"), "Skip TLS verification")
+    ensure("TF_VAR_ssid_base", lambda: ask("Main Wi-Fi name (SSID); IoT/Guest become <name>-IoT/-Guest"),
+           "Main SSID name (kept out of git)")
     ensure("TF_VAR_wifi_passphrase_trusted",
-           lambda: ask("CURRENT MyRouterFast Wi-Fi password (keeps devices connected)", wifi_pass(), secret=True),
+           lambda: ask("CURRENT main Wi-Fi password (keeps devices connected)", wifi_pass(), secret=True),
            "Trusted SSID password")
 
     # --- generated ---

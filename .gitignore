@@ -18,3 +18,10 @@ __pycache__/
 
 # Pre-apply controller snapshots (contain Wi-Fi passwords)
 snapshots/
+
+# Site-specific data stays out of git so the repo is safe to publish.
+# Backed up encrypted to Drive by `mise run site:backup` (runs after apply).
+existing_imports.tf
+existing.generated.tf
+*.auto.tfvars.json
+site.auto.tfvars

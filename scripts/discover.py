@@ -57,7 +57,8 @@ def slug(name, used):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--homebase-switch-mac", help="MAC of the switch the HomeBase plugs into")
-    ap.add_argument("--ssid-base", default="MyRouterFast")
+    ap.add_argument("--ssid-base", default=os.environ.get("TF_VAR_ssid_base"),
+                    help="main SSID name (default: TF_VAR_ssid_base from Bitwarden)")
     ap.add_argument("--homelab-vlan", type=int, default=50)
     ap.add_argument("--haos-match", default=r"^homeassistant", help="regex on client hostname/name")
     ap.add_argument("--lutron-match", default=r"lutron|caseta", help="regex on client hostname/name")
@@ -88,6 +89,8 @@ def main():
 
     vlan_map = dict(PLAN_VLANS)
     vlan_map[a.homelab_vlan] = "homelab"
+    if not a.ssid_base:
+        sys.exit("Main SSID name unknown: set TF_VAR_ssid_base in Bitwarden (mise run secrets:setup).")
     ssid_map = {a.ssid_base: "home", f"{a.ssid_base}-IoT": "home_iot", f"{a.ssid_base}-Guest": "home_guest"}
 
     discovered = {"networks": {}, "zones": {}, "wlans": {}, "policies": {}, "network_subnets": {}}

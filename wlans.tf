@@ -1,11 +1,11 @@
 # ---------------------------------------------------------------------------
 # SSIDs from the network plan.
-#   "MyRouterFast"       -> Trusted, WPA2/WPA3 transition, visible
-#   "MyRouterFast-IoT"   -> IoT, WPA2. The plan wants a second password (PPSK) that
+#   "<ssid_base>"        -> Trusted, WPA2/WPA3 transition, visible
+#   "<ssid_base>-IoT"    -> IoT, WPA2. The plan wants a second password (PPSK) that
 #                   lands clients on Cameras. The provider has no PPSK support,
 #                   so add that key in the UniFi UI after the SSID exists; this
 #                   resource then ignores all changes so it can never strip it.
-#   "MyRouterFast-Guest" -> Guest, client isolation on
+#   "<ssid_base>-Guest"  -> Guest, client isolation on
 # Passphrases come from Bitwarden, one secret each (TF_VAR_wifi_passphrase_*).
 # ---------------------------------------------------------------------------
 data "unifi_user_group" "default" {}

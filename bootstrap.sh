@@ -39,6 +39,8 @@ else
 fi
 
 step "Stage 0: import existing config (read-only)"
+# Another machine may already have done this: pull its site files from Drive.
+[ -f existing_imports.tf ] || bin/tf-env scripts/site_sync.sh restore >/dev/null 2>&1 || true
 if [ ! -f existing_imports.tf ]; then
   read -rp "MAC of the switch the HomeBase plugs into (Enter to skip): " mac
   mise run discover -- ${mac:+--homebase-switch-mac "$mac"}
