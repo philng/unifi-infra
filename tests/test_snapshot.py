@@ -53,5 +53,33 @@ class Naming(unittest.TestCase):
         self.assertIn('unifi_wlan.this["guest"]', t)
 
 
+class Main(unittest.TestCase):
+    def test_upload_name_is_the_snapshot_name(self):
+        """Regression: a loop variable once overwrote the name, so every upload was policies.tar.gz."""
+        class FakeClient:
+            v1, v2 = "/v1", "/v2"
+
+            def get(self, path):
+                return []
+
+            def post(self, path, body):
+                raise RuntimeError("no backups in tests")
+
+        uploads = []
+        with tempfile.TemporaryDirectory() as d:
+            argv, client, upload = sys.argv, sn.Client, sn.upload
+            sys.argv = ["snapshot.py", "--out-dir", d, "--note", "name test", "--allow-no-unf"]
+            sn.Client, sn.upload = FakeClient, lambda folder, name: uploads.append((folder, name))
+            try:
+                sn.main()
+            finally:
+                sys.argv, sn.Client, sn.upload = argv, client, upload
+            self.assertEqual(len(uploads), 1)
+            folder, name = uploads[0]
+            self.assertRegex(name, r"^\d{8}T\d{6}Z-(stage\d-)?name-test$")
+            self.assertEqual(os.path.basename(folder), name)
+            self.assertTrue(os.path.exists(os.path.join(folder, "policies.json")))
+
+
 if __name__ == "__main__":
     unittest.main()
