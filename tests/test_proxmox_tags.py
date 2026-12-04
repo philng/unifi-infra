@@ -64,8 +64,8 @@ class Plan(unittest.TestCase):
         ch, _, _ = pt.plan([guest("adguard", static, kind="lxc")], targets, VLANS, {("pve", "vmbr0"): True},
                            gateways=gws, reserved={"aa:bb:cc:00:00:53": "192.168.50.53"})
         v = ch[0]["value"]
-        self.assertIn("ip=192.168.50.53/24", v)
-        self.assertIn("gw=192.168.50.1", v)
+        self.assertIn("ip=dhcp", v)
+        self.assertNotIn("gw=", v)
         self.assertIn("tag=50", v)
         self.assertIn("fixed IP", ch[0]["why"])
         # Already tagged but still on the old address: still fixed.

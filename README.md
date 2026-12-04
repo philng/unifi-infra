@@ -436,9 +436,10 @@ The host itself stays untagged on Default. Guests get a VLAN tag per network
    `mise run verify` fails for any Proxmox guest still on Default that you
    didn't choose Default for. A container with a fixed IP (set in Proxmox under
    *Network*) keeps it when its VLAN changes, so it would sit on the new network
-   with an old address: `proxmox:tags` gives it its reserved address and the new
-   gateway (AdGuard: 192.168.50.53/24, gateway 192.168.50.1), or DHCP if it has
-   no reservation. A VM's fixed IP lives inside the VM, so set that there.
+   with an old address: `proxmox:tags` switches it to DHCP, which hands out its
+   reservation (AdGuard: 192.168.50.53). A container already on its reserved
+   address, or on DHCP, is left alone. A VM's fixed IP lives inside the VM, so
+   set that there.
    It shows the changes and asks first. If `vmbr0`
    isn't VLAN-aware yet it makes it so (the host's networking reloads for a few
    seconds and keeps its address), sets the tags, then offers to reboot the
