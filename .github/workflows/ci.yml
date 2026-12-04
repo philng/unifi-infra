@@ -1,9 +1,17 @@
 name: ci
 
+# PRs only, to save Actions minutes: a merge to main is the code its PR run
+# already checked. Docs-only changes are skipped.
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths-ignore: ["**.md"]
+  # Start a run by hand from the Actions tab if GitHub ever drops a
+  # pull_request event.
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

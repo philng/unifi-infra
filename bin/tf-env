@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Run any command with secrets from Bitwarden Secrets Manager injected as
-# environment variables. Needs the `bws` CLI and BWS_ACCESS_TOKEN (a machine
-# account token) in your shell, plus BWS_PROJECT_ID for the "unifi-infra"
-# project. Secrets never touch disk.
+# environment variables (`bws run`). Bitwarden credentials come from your
+# shell or from where ./bootstrap.sh saved them (see bin/bws-creds).
+# Secrets never touch disk.
 set -euo pipefail
-: "${BWS_ACCESS_TOKEN:?set BWS_ACCESS_TOKEN (Bitwarden machine account access token)}"
-: "${BWS_PROJECT_ID:?set BWS_PROJECT_ID (Bitwarden Secrets Manager project id)}"
-exec bws run --project-id "$BWS_PROJECT_ID" -- "$@"
+here="$(cd "$(dirname "$0")" && pwd)"
+exec "$here/bws-creds" sh -c 'exec bws run --project-id "$BWS_PROJECT_ID" -- "$@"' bws-run "$@"

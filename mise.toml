@@ -35,6 +35,7 @@ run = [
   "tflint --init",
   "tflint --format compact",
   "python3 -m py_compile scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py",
+  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds",
 ]
 
 [tasks.validate]
@@ -55,7 +56,7 @@ depends = ["check:fmt", "lint", "validate", "test"]
 
 [tasks."secrets:setup"]
 description = "Create all missing Bitwarden secrets (generates, prompts, Drive sign-in); never overwrites"
-run = "python3 scripts/secrets_setup.py"
+run = "./bin/bws-creds python3 scripts/secrets_setup.py"
 
 [tasks.discover]
 description = "Read-only controller inventory; writes the import/adoption files"
