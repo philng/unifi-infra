@@ -107,10 +107,11 @@ network that already exists, do it in the UniFi app: *Settings → Networks*,
 either on the network itself or under *Global Network Settings → Multicast
 DNS*, depending on the console version.
 
-**Guest** is a normal ("corporate") network, because Zone-Based Firewall
-consoles save guest-type networks that way anyway (and changing the type would
-recreate the network). It is kept internet-only by the built-in **Hotspot**
-zone, which this repo puts Guest into at stage 3. Nothing can join Guest
+**Guest** is created as a normal ("corporate") network. Zone-Based Firewall
+consoles set a network's type from its zone (Guest turns into a guest network
+once it is in Hotspot), and changing the type would recreate the network, so
+the type is set once and then left to the console. Guest is kept internet-only
+by the built-in **Hotspot** zone, which this repo puts it into at stage 3. Nothing can join Guest
 before that: its SSID comes at stage 4.
 
 ## How existing config is protected

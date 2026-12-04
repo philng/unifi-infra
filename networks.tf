@@ -20,9 +20,11 @@
 # is created: some consoles keep mDNS on regardless of what the API sends, so
 # later drift is ignored instead of showing up in every plan (verify reports it).
 #
-# Guest is a normal ("corporate") network: on Zone-Based Firewall consoles the
-# controller saves guest-purpose networks as corporate anyway, and purpose can
-# only change by recreating the network. What keeps Guest internet-only is the
+# Guest is created as a normal ("corporate") network. On Zone-Based Firewall
+# consoles the controller derives purpose from the zone: it saved Guest as
+# corporate while it sat in Internal and switched it to "guest" once it moved
+# into Hotspot. purpose can only change by recreating the network, so it is
+# set at creation and then ignored. What keeps Guest internet-only is the
 # built-in Hotspot zone, which Guest is pinned to from stage 3.
 # ---------------------------------------------------------------------------
 locals {
@@ -93,6 +95,6 @@ resource "unifi_network" "this" {
 
   lifecycle {
     prevent_destroy = true
-    ignore_changes  = [multicast_dns]
+    ignore_changes  = [multicast_dns, purpose]
   }
 }
