@@ -118,14 +118,25 @@ variable "haos" {
 }
 
 variable "lutron_bridge" {
-  description = "Lutron Caseta Smart Bridge. Leave ip null until known. If it is in the same zone as HAOS no policy is needed (intra-zone traffic is allowed)."
+  description = "Lutron Caseta Smart Bridge. ip is the fixed address its DHCP reservation pins. If it is in the same zone as HAOS no policy is needed (intra-zone traffic is allowed)."
   type = object({
-    ip    = optional(string)
+    ip    = optional(string, "10.0.20.11")
     zone  = optional(string, "iot")
     mac   = optional(string)
     ports = optional(list(number), [8081, 8083]) # LEAP API (TLS) and pairing
   })
   default = {}
+}
+
+variable "client_macs" {
+  description = <<-EOT
+    MACs of clients that get a fixed IP, keyed haos / lutron. Written by
+    scripts/discover.py to clients.auto.tfvars.json by matching the hostnames
+    the controller already sees, so you don't have to look them up. A mac set
+    in var.haos / var.lutron_bridge wins.
+  EOT
+  type        = map(string)
+  default     = {}
 }
 
 # ---------------------------------------------------------------------------

@@ -14,11 +14,13 @@ homelab = {
 haos = {
   ip   = "10.0.20.10"
   zone = "iot"
-  # mac = "aa:bb:cc:dd:ee:ff"  # set to create the DHCP reservation
+  # mac = "aa:bb:cc:dd:ee:ff"  # override; normally found by discover.py
 }
 
+# Fixed IPs via DHCP reservations. MACs are found automatically by
+# scripts/discover.py (clients.auto.tfvars.json); set mac here only to override.
 lutron_bridge = {
-  # ip   = "10.0.20.x"  # Caseta Smart Bridge IP, needed for the HAOS policy
+  ip   = "10.0.20.11"
   zone = "iot"
   # mac  = "aa:bb:cc:dd:ee:ff"
 }

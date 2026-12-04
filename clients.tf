@@ -1,11 +1,15 @@
-# DHCP reservations so the firewall policies' fixed IPs stay true.
+# DHCP reservations (fixed IPs keyed by MAC) so the addresses the firewall
+# policies point at never change, even after a reboot or lease expiry.
 locals {
+  haos_mac   = try(coalesce(var.haos.mac, lookup(var.client_macs, "haos", null)), null)
+  lutron_mac = try(coalesce(var.lutron_bridge.mac, lookup(var.client_macs, "lutron", null)), null)
+
   reservations = merge(
-    var.haos.mac == null ? {} : {
-      haos = { name = "Home Assistant", mac = var.haos.mac, ip = var.haos.ip, network = var.haos.zone }
+    local.haos_mac == null ? {} : {
+      haos = { name = "Home Assistant", mac = local.haos_mac, ip = var.haos.ip, network = var.haos.zone }
     },
-    var.lutron_bridge.mac == null || var.lutron_bridge.ip == null ? {} : {
-      lutron = { name = "Lutron Caseta Bridge", mac = var.lutron_bridge.mac, ip = var.lutron_bridge.ip, network = var.lutron_bridge.zone }
+    local.lutron_mac == null || var.lutron_bridge.ip == null ? {} : {
+      lutron = { name = "Lutron Caseta Bridge", mac = local.lutron_mac, ip = var.lutron_bridge.ip, network = var.lutron_bridge.zone }
     },
   )
 }
