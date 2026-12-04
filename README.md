@@ -15,21 +15,33 @@ git clone https://github.com/philng/unifi-infra && cd unifi-infra
 Before running it you need two things, created by hand because no CLI can
 make them: a Bitwarden Secrets Manager **project** with a **machine account
 access token** (read & write), and UniFi credentials: an **API key**
-(*Settings → Control Plane → Integrations*) or, if your console doesn't offer
-one, a **local admin account** (see [UniFi access](#unifi-access)). `bootstrap.sh` then does the rest, skipping any step
-that's already done, so it's safe to rerun:
+(preferred) or a **local admin account** (see [UniFi access](#unifi-access)).
+You'll also want your personal Bitwarden login handy for step 4.
+
+`bootstrap.sh` is the single entry point. Every step skips itself when it's
+already done, so **rerun it whenever setup was interrupted or after
+`git pull`**:
+
+```sh
+git pull && ./bootstrap.sh
+```
 
 1. Installs mise if it's missing, then the pinned tools (`mise install`).
 2. Asks once for the Bitwarden token and project ID, and saves them in the
    macOS Keychain, the Linux Secret Service, or failing those,
    `~/.config/unifi-infra/bws.env` (mode 600, outside the repo).
-3. `mise run secrets:setup`: creates the missing secrets and signs in to Drive.
-4. `tofu init`, and checks the encrypted Drive backup remote.
-5. Stage 0: discovery, generates and protects the read-only import config,
-   then shows the import-only plan.
+3. `mise run secrets:setup`: creates only the secrets that are still missing
+   (asks for the UniFi credentials, generates the rest, and signs in to Google
+   Drive in a browser). Secrets that already exist are kept.
+4. Offers to copy the recovery keys into your personal Bitwarden vault
+   (`mise run secrets:escrow`, see [Recovery keys](#recovery-keys)). It asks
+   only until they're copied.
+5. `tofu init`, and checks the encrypted Drive backup remote.
+6. Stage 0: discovery, generates and protects the read-only import config,
+   then shows the plan.
 
-It never applies anything. Review the plan, then `mise run apply` and
-`mise run verify`, and continue with [Rollout](#rollout).
+It never applies anything. Review the plan, then continue with
+[Rollout](#rollout), starting at stage 0.
 
 ## What it builds
 
@@ -96,7 +108,7 @@ connections opened from the other side still get through.
     zones are only looked up by name.
 * **Every network, zone, SSID and device resource has `prevent_destroy`**, so a
   plan that would delete or replace one fails instead of running.
-* **Staged rollout** (`stage` in `terraform.tfvars`) follows the build order,
+* **Staged rollout** (`mise run stage -- <n>`) follows the build order,
   so each apply changes one layer.
 * **State is encrypted** (OpenTofu native AES-GCM, passphrase from Bitwarden),
   because imported Wi-Fi passwords end up in it.
@@ -114,12 +126,10 @@ from the CLI, and UniFi credentials come from the console.
 2. **Bitwarden Secrets Manager** (web app): create a project (e.g.
    `unifi-infra`) and a machine account with **read & write** access to it,
    then create an access token for that account.
-3. **Everything else is scripted.** All tooling is pinned in `mise.toml`
-   (OpenTofu, the `bws` Bitwarden CLI, rclone, tflint, Python), so you only need
-   [mise](https://mise.jdx.dev):
-   ```sh
-   ./bootstrap.sh                # or by hand: mise install, then mise run secrets:setup
-   ```
+3. **Everything else is scripted** by `./bootstrap.sh` (see
+   [Quick start](#quick-start)). All tooling is pinned in `mise.toml`
+   (OpenTofu, the `bws` and `bw` Bitwarden CLIs, rclone, tflint, Python), and
+   bootstrap installs [mise](https://mise.jdx.dev) if you don't have it.
 
 ### UniFi access
 
@@ -156,9 +166,24 @@ so you can rerun it anytime (`-- --dry-run` shows what it would do).
 | `RCLONE_CONFIG_GDRIVE_*` | `rclone authorize drive` opens a browser for the Google sign-in (scope `drive.file`, which only covers files rclone creates). The token is stored here, so no `rclone.conf` is needed on any machine |
 | `RCLONE_CONFIG_UNIFIBACKUP_*` | crypt remote over `gdrive:unifi-backups`, with the password and salt run through `rclone obscure` as rclone requires |
 
-Afterwards, copy `TF_VAR_state_passphrase`, `UNIFI_BACKUP_PASSWORD` and
-`UNIFI_BACKUP_SALT` into your personal Bitwarden vault too. If the project
-were ever deleted, you would need them to read state and the Drive backups.
+### Recovery keys
+
+`TF_VAR_state_passphrase`, `UNIFI_BACKUP_PASSWORD` and `UNIFI_BACKUP_SALT` are
+the only way to read the encrypted state and the Drive backups, so keep a
+second copy in your **personal** Bitwarden vault:
+
+```sh
+mise run secrets:escrow
+```
+
+It reads the three keys from Secrets Manager and writes them, as hidden
+fields, to one secure note called `unifi-infra recovery keys`, using the pinned
+Bitwarden CLI (`bw`). If `bw` isn't logged in or is locked, it asks for your
+email, master password and 2FA in the terminal. The master password and
+session key are never saved, and the values are never printed. Rerunning it
+creates the note, updates it if a key changed, or leaves it alone.
+`secrets:setup` (and so `bootstrap.sh`) offers to run it until it has. For a
+self-hosted or EU vault, run `bw config server <url>` once first.
 
 `mise tasks` lists everything. The live tasks (`discover`, `plan`,
 `snapshot`, `apply`, `verify`, `backup:*`) inject secrets with `bws run`. The
@@ -174,48 +199,63 @@ creation so it can never strip the PPSK key (the provider has no PPSK support).
 Each stage follows the same loop:
 
 ```sh
-mise run plan      # saves tfplan. Read it!
-mise run apply     # snapshots the controller first, then applies exactly that plan
-mise run verify    # read-only check that the controller now matches the config
+mise run stage -- <n>   # stages 1-4 only: sets the stage in gitignored site.auto.tfvars
+mise run plan           # saves tfplan. Read it!
+mise run apply          # snapshots the controller first, then applies exactly that plan
+mise run verify         # read-only check that the controller now matches the config
 ```
+
+The stage lives in `site.auto.tfvars`, not `terraform.tfvars`, so `git pull`
+never conflicts with it. Pull and rerun `./bootstrap.sh` before a new stage if
+the repo changed.
 
 **Stop if a plan shows `destroy`, `must be replaced`, or any change to an
 `existing_*` resource.** Nothing here applies itself.
 
 ### Stage 0: import existing config (no changes to the network)
 
+`./bootstrap.sh` already ran discovery, generated and protected the read-only
+import config, and ended with `mise run plan`. Check the inventory in
+`discovery/summary.txt` (gitignored), and the plan: it must say
+**N to import, 0 to add, 0 to change, 0 to destroy**. Then:
+
 ```sh
-mise run snapshot                                 # backup before anything else
-mise run discover -- --homebase-switch-mac <switch-mac>   # MAC optional
-less discovery/summary.txt                        # inventory with IDs (gitignored)
-./bin/tf plan -generate-config-out=existing.generated.tf
-python3 scripts/protect_generated.py existing.generated.tf
-mise run plan     # expect: N to import, 0 to add, 0 to change, 0 to destroy
-mise run apply    # also backs up the generated site files to Drive (encrypted)
+mise run apply     # snapshot first; also backs up the generated site files to Drive (encrypted)
+mise run verify
 ```
 
-The first `plan -generate-config-out` may print errors about the generated
-file. That's expected: the file is still written. Run the protect script, then
-plan again. These generated files describe your network, so they're gitignored
-and never committed. `mise run apply` backs them up, together with the
-encrypted state, to the encrypted Drive remote. On another machine,
-`./bootstrap.sh` (or `mise run site:restore`) brings them back.
+The generated files describe your network, so they're gitignored and never
+committed. `mise run apply` backs them up, together with the encrypted state,
+to the encrypted Drive remote, and `./bootstrap.sh` on another machine brings
+them back.
+
+<details><summary>Redo stage 0 by hand (what bootstrap runs)</summary>
+
+```sh
+mise run discover -- --homebase-switch-mac <switch-mac>   # MAC optional
+./bin/tf plan -generate-config-out=existing.generated.tf  # may print errors; the file is still written
+python3 scripts/protect_generated.py existing.generated.tf
+mise run plan
+```
+
+To start over, delete `existing_imports.tf` and `existing.generated.tf` first.
+</details>
 
 ### Stage 1: networks
 
-Set `stage = 1`. Expect 5 networks to add (or update, for VLANs that already
+`mise run stage -- 1`. Expect 5 networks to add (or update, for VLANs that already
 exist). Nothing is on them yet, so nothing drops.
 
 ### Stage 2: zones and firewall
 
-Set `stage = 2`. Expect 4 custom zones and the `tofu:` policies. Afterwards,
+`mise run stage -- 2`. Expect 4 custom zones and the `tofu:` policies. Afterwards,
 check the zone matrix in *Settings → Security → Zone Matrix*. Make sure Guest
 shows up in the Hotspot zone.
 
 ### Stage 3: SSIDs and DHCP reservations
 
 Check that `clients.auto.tfvars.json` has MACs for `haos` and `lutron`
-(from discover), then set `stage = 3`. If `<SSID>` already exists it is adopted. The plan will show
+(from discover), then `mise run stage -- 3`. If `<SSID>` already exists it is adopted. The plan will show
 it moving to the Trusted network, so its clients reconnect and get 192.168.10.x
 addresses. Then:
 
@@ -231,7 +271,7 @@ addresses. Then:
 
 Set `homebase_port` (`switch_mac`, `port_number`) in `site.auto.tfvars`. Run discover again with
 `--homebase-switch-mac` so the switch's current port overrides are captured,
-then set `stage = 4`. The plan should show **only** the HomeBase port changing.
+then `mise run stage -- 4`. The plan should show **only** the HomeBase port changing.
 After applying, restart the HomeBase. The jack must run directly to a UniFi
 switch or UCG Fiber port, with no unmanaged switch in between.
 
@@ -342,6 +382,8 @@ using the same pinned tools through `mise run check`:
   (allow-before-block ordering), keeping the HomeBase switch's other ports,
   fixed IPs from discovered MACs, and subnets following your gateway or an
   existing network.
+* Python unit tests (`tests/test_*.py`): parsing the Drive sign-in, the
+  recovery-key note, and setting the stage.
 
 Run the same checks locally with `mise run check`.
 
@@ -361,8 +403,8 @@ mismatch.
 |---|---|
 | `versions.tf` | provider pin, state encryption |
 | `providers.tf` | provider (credentials from env via `bws run`) |
-| `variables.tf`, `terraform.tfvars` | settings and rollout stage (generic only) |
-| `site.auto.tfvars` | your device-specific overrides (gitignored) |
+| `variables.tf`, `terraform.tfvars` | settings and default stage (generic only) |
+| `site.auto.tfvars` | your device-specific overrides and current stage (gitignored) |
 | `scripts/site_sync.sh` | back up / restore gitignored site files and state to Drive |
 | `scripts/check_public_safe.py` | CI guard: nothing network-identifying or secret in git |
 | `networks.tf`, `zones.tf`, `policies.tf`, `wlans.tf`, `clients.tf`, `devices.tf` | the network plan |
@@ -371,6 +413,8 @@ mismatch.
 | `scripts/discover.py` | read-only controller inventory, writes the import files |
 | `scripts/protect_generated.py` | adds `prevent_destroy`/`ignore_changes` and redacts secrets |
 | `scripts/secrets_setup.py` | creates missing Bitwarden secrets (`mise run secrets:setup`) |
+| `scripts/secrets_escrow.py` | copies the recovery keys to your personal vault (`mise run secrets:escrow`) |
+| `scripts/set_stage.py` | sets the rollout stage in `site.auto.tfvars` (`mise run stage -- <n>`) |
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/verify.py` | read-only post-apply check against the controller |
