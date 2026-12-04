@@ -80,35 +80,48 @@ connections opened from the other side still get through.
 
 ## One-time setup
 
+Only the first two steps are manual. Bitwarden can't create machine accounts
+from the CLI, and the UniFi API key comes from the console.
+
 1. **UniFi:** Network 9.0.108 or later with Zone-Based Firewall migrated. Create
    an API key under *Settings → Control Plane → Integrations*.
-2. **Bitwarden Secrets Manager:** create a project (e.g. `unifi-infra`) and a
-   machine account with read access to it. Add these secrets. The **key** is
-   the environment variable name, because `bws run` injects each secret under
-   its key.
-
-   | Secret key | Value |
-   |---|---|
-   | `UNIFI_API` | `https://192.168.1.1` (console address, no `/api`) |
-   | `UNIFI_API_KEY` | the API key from step 1 |
-   | `UNIFI_INSECURE` | `true` if the console uses its self-signed certificate |
-   | `TF_VAR_state_passphrase` | long random string (encrypts state, **don't lose it**) |
-   | `TF_VAR_wifi_passphrase_trusted` | `MyRouterFast` password. Use the **current** one to avoid reconnecting every device |
-   | `TF_VAR_wifi_passphrase_iot` | `MyRouterFast-IoT` password (used when the SSID is created) |
-   | `TF_VAR_wifi_passphrase_guest` | `MyRouterFast-Guest` password |
-   | `WIFI_PPSK_CAMERAS` | Cameras key for `MyRouterFast-IoT`. Kept here for safekeeping, entered in the UI by hand |
-
-3. **Workstation:** all tooling is pinned in `mise.toml` (OpenTofu, the `bws`
-   Bitwarden CLI, tflint, Python), so you only need [mise](https://mise.jdx.dev):
+2. **Bitwarden Secrets Manager** (web app): create a project (e.g.
+   `unifi-infra`) and a machine account with **read & write** access to it,
+   then create an access token for that account.
+3. **Everything else is scripted.** All tooling is pinned in `mise.toml`
+   (OpenTofu, the `bws` Bitwarden CLI, rclone, tflint, Python), so you only need
+   [mise](https://mise.jdx.dev):
    ```sh
    mise trust && mise install
-   export BWS_ACCESS_TOKEN=...   # machine account token (keep it in your keychain/1Password, not in a file)
+   export BWS_ACCESS_TOKEN=...   # the token from step 2 (keep it in your keychain/1Password, not in a file)
    export BWS_PROJECT_ID=...
+   mise run secrets:setup        # creates every missing secret, see below
    mise run init
    ```
-   `mise tasks` lists everything. The live tasks (`discover`, `plan`,
-   `snapshot`, `apply`, `verify`) inject secrets with `bws run`. The offline
-   ones (`check`, `test`, `lint`) need no secrets.
+
+`mise run secrets:setup` (`scripts/secrets_setup.py`) is **idempotent**. It
+creates only secrets that don't exist yet and never overwrites or rotates one,
+so you can rerun it anytime (`-- --dry-run` shows what it would do).
+
+| Secret key | How it gets its value |
+|---|---|
+| `UNIFI_API` | asks (default `https://192.168.1.1`) |
+| `UNIFI_API_KEY` | asks (the key from step 1, hidden input) |
+| `UNIFI_INSECURE` | asks (default `true`, for the console's self-signed cert) |
+| `TF_VAR_wifi_passphrase_trusted` | asks for the **current** `MyRouterFast` password so devices stay connected, or press Enter to generate one |
+| `TF_VAR_state_passphrase` | generated (encrypts state, **don't lose it**) |
+| `TF_VAR_wifi_passphrase_iot`, `TF_VAR_wifi_passphrase_guest`, `WIFI_PPSK_CAMERAS` | generated, easy to type (`abcde-fghjk-…`, no 0/O/1/l) |
+| `UNIFI_BACKUP_PASSWORD`, `UNIFI_BACKUP_SALT` | generated (Drive backup encryption, **don't lose them**) |
+| `RCLONE_CONFIG_GDRIVE_*` | `rclone authorize drive` opens a browser for the Google sign-in (scope `drive.file`, which only covers files rclone creates). The token is stored here, so no `rclone.conf` is needed on any machine |
+| `RCLONE_CONFIG_UNIFIBACKUP_*` | crypt remote over `gdrive:unifi-backups`, with the password and salt run through `rclone obscure` as rclone requires |
+
+Afterwards, copy `TF_VAR_state_passphrase`, `UNIFI_BACKUP_PASSWORD` and
+`UNIFI_BACKUP_SALT` into your personal Bitwarden vault too. If the project
+were ever deleted, you would need them to read state and the Drive backups.
+
+`mise tasks` lists everything. The live tasks (`discover`, `plan`,
+`snapshot`, `apply`, `verify`, `backup:*`) inject secrets with `bws run`. The
+offline ones (`check`, `test`, `lint`) need no secrets.
 
 **Changing a Wi-Fi password:** edit the secret in Bitwarden, then run
 `mise run plan` and `mise run apply`. The exception is `MyRouterFast-IoT`.
@@ -219,32 +232,10 @@ isn't set up, or Drive is unreachable, the upload prints a warning and the
 apply still runs, because the local snapshot already exists. Don't let a
 Drive hiccup stop a network change.
 
-**One-time setup:**
-
-1. Create the plain Drive remote (this opens a browser for the Google sign-in):
-   ```sh
-   rclone config create gdrive drive scope=drive.file
-   ```
-   `drive.file` limits rclone to files it creates. The OAuth token is saved in
-   `~/.config/rclone/rclone.conf` on your machine.
-2. Generate two strong random strings (a password and a salt) and store them in
-   **Bitwarden** as plain secrets, `UNIFI_BACKUP_PASSWORD` and
-   `UNIFI_BACKUP_SALT`. **If you lose these, the Drive backups can't be
-   decrypted**, so they live in your vault and not only in the project.
-3. Add the crypt remote to the Bitwarden project as secrets. `bws run` turns
-   them into rclone's environment config, and rclone needs the password values
-   *obscured*, so run `rclone obscure '<value>'` for each:
-
-   | Secret key | Value |
-   |---|---|
-   | `RCLONE_CONFIG_UNIFIBACKUP_TYPE` | `crypt` |
-   | `RCLONE_CONFIG_UNIFIBACKUP_REMOTE` | `gdrive:unifi-backups` |
-   | `RCLONE_CONFIG_UNIFIBACKUP_PASSWORD` | output of `rclone obscure '<UNIFI_BACKUP_PASSWORD>'` |
-   | `RCLONE_CONFIG_UNIFIBACKUP_PASSWORD2` | output of `rclone obscure '<UNIFI_BACKUP_SALT>'` |
-
-4. Check it: `mise run snapshot` should end with
-   `uploaded to unifibackup:<timestamp> (encrypted)`, and `mise run backup:list`
-   lists it.
+**Setup:** `mise run secrets:setup` does all of it, including the Google
+sign-in. To check it: `mise run snapshot` should end with
+`uploaded to unifibackup:<timestamp> (encrypted)`, and `mise run backup:list`
+lists it.
 
 To use a different remote name, change `UNIFI_BACKUP_REMOTE` in `mise.toml`
 and the `RCLONE_CONFIG_<NAME>_*` keys to match.
@@ -257,8 +248,8 @@ mise run backup:restore -- 20261204T002441Z   # decrypts into snapshots/20261204
 ```
 
 Then restore `controller.unf` as described above. On a fresh machine you only
-need mise, `rclone config create gdrive …` (step 1) and access to the
-Bitwarden project.
+need mise and the Bitwarden access token: the Drive sign-in lives in Bitwarden
+too.
 
 ### Second copy: UniFi cloud backup
 
@@ -310,6 +301,7 @@ mismatch.
 | `existing_imports.tf`, `existing.generated.tf` | generated at stage 0: everything else, read-only |
 | `scripts/discover.py` | read-only controller inventory, writes the import files |
 | `scripts/protect_generated.py` | adds `prevent_destroy`/`ignore_changes` and redacts secrets |
+| `scripts/secrets_setup.py` | creates missing Bitwarden secrets (`mise run secrets:setup`) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/verify.py` | read-only post-apply check against the controller |
 | `bin/tf`, `bin/tf-env` | run `tofu` or any command with Bitwarden secrets injected |

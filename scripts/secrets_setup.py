@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Create every secret this repo needs in Bitwarden Secrets Manager.
+
+    mise run secrets:setup            # interactive
+    mise run secrets:setup -- --dry-run
+
+Idempotent: secrets that already exist are never overwritten or read back
+except where a derived value needs them (the rclone obscured keys). Values
+that can be generated are generated (state passphrase, new Wi-Fi passwords,
+Cameras PPSK, Drive backup password and salt). You're only asked for what
+only you know: controller URL, API key, and the current Wi-Fi password. The
+Google Drive sign-in runs `rclone authorize` (opens a browser) and stores the
+resulting token in Bitwarden, so no rclone.conf is needed on any machine.
+
+Needs BWS_ACCESS_TOKEN (machine account with *write* access to the project)
+and BWS_PROJECT_ID. Values are passed to `bws` as arguments, so they are
+briefly visible to other processes of the same user on this machine.
+"""
+import argparse
+import base64
+import getpass
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+
+BACKUP_REMOTE = os.environ.get("UNIFI_BACKUP_REMOTE", "unifibackup").upper()
+DRIVE_REMOTE = "GDRIVE"
+WIFI_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # no 0/o/1/l/i: easy to type on a TV
+
+
+def wifi_pass():
+    return "-".join("".join(secrets.choice(WIFI_ALPHABET) for _ in range(5)) for _ in range(4))
+
+
+def strong():
+    return secrets.token_urlsafe(32)
+
+
+def bws(*args):
+    r = subprocess.run(["bws", *args], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"bws {args[0]} {args[1]} failed: {r.stderr.strip()}")
+    return r.stdout
+
+
+def obscure(value):
+    r = subprocess.run(["rclone", "obscure", "-"], input=value, capture_output=True, text=True, check=True)
+    return r.stdout.strip()
+
+
+def ask(prompt, default=None, secret=False):
+    hint = ("Enter = generate" if secret else f"Enter = {default}") if default else "required"
+    label = f"{prompt} [{hint}]: "
+    while True:
+        v = getpass.getpass(label) if secret else input(label)
+        v = v.strip() or (default or "")
+        if v:
+            return v
+
+
+def drive_token():
+    blob = base64.urlsafe_b64encode(json.dumps({"scope": "drive.file"}).encode()).decode().rstrip("=")
+    print("\nOpening a browser to sign rclone in to Google Drive (scope: files rclone creates only)...")
+    # stderr (the sign-in link) goes to the terminal; the token comes on stdout.
+    r = subprocess.run(["rclone", "authorize", "drive", blob], stdout=subprocess.PIPE, text=True)
+    m = re.search(r"--->\s*(\{.*?\})\s*<---", r.stdout, re.S)
+    if r.returncode or not m:
+        sys.exit("rclone authorize did not return a token.")
+    return m.group(1)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="show what would be created")
+    a = ap.parse_args()
+
+    project = os.environ.get("BWS_PROJECT_ID")
+    if not os.environ.get("BWS_ACCESS_TOKEN") or not project:
+        sys.exit("Set BWS_ACCESS_TOKEN and BWS_PROJECT_ID first (see README, One-time setup).")
+    for tool in ("bws", "rclone"):
+        if not shutil.which(tool):
+            sys.exit(f"{tool} not found: run `mise install`.")
+
+    existing = {s["key"]: s for s in json.loads(bws("secret", "list", project, "--output", "json"))}
+    values = {k: s.get("value") for k, s in existing.items()}
+    created, kept = [], []
+
+    def ensure(key, make, note):
+        if key in existing:
+            kept.append(key)
+            return values[key]
+        value = None if a.dry_run else make()
+        if not a.dry_run:
+            bws("secret", "create", key, value, project, "--note", note, "--output", "none")
+            values[key] = value
+        created.append(key)
+        return value
+
+    # --- only you know these ---
+    ensure("UNIFI_API", lambda: ask("UniFi console URL", "https://192.168.1.1"), "Console URL, no /api")
+    ensure("UNIFI_API_KEY", lambda: ask("UniFi API key (Settings > Control Plane > Integrations)", secret=True), "UniFi Network API key")
+    ensure("UNIFI_INSECURE", lambda: ask("Console uses its self-signed certificate? (true/false)", "true"), "Skip TLS verification")
+    ensure("TF_VAR_wifi_passphrase_trusted",
+           lambda: ask("CURRENT MyRouterFast Wi-Fi password (keeps devices connected)", wifi_pass(), secret=True),
+           "Trusted SSID password")
+
+    # --- generated ---
+    ensure("TF_VAR_state_passphrase", strong, "Encrypts OpenTofu state. Losing it = losing state.")
+    ensure("TF_VAR_wifi_passphrase_iot", wifi_pass, "IoT SSID password (set at creation)")
+    ensure("TF_VAR_wifi_passphrase_guest", wifi_pass, "Guest SSID password")
+    ensure("WIFI_PPSK_CAMERAS", wifi_pass, "Cameras PPSK on the IoT SSID (enter in UniFi UI)")
+
+    # --- encrypted Drive backups ---
+    pw = ensure("UNIFI_BACKUP_PASSWORD", strong, "rclone crypt password. Losing it = Drive backups unreadable.")
+    salt = ensure("UNIFI_BACKUP_SALT", strong, "rclone crypt salt. Losing it = Drive backups unreadable.")
+    ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_TYPE", lambda: "drive", "rclone Drive remote")
+    ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_SCOPE", lambda: "drive.file", "rclone Drive remote")
+    ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_TOKEN", drive_token, "rclone Drive OAuth token")
+    ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_TYPE", lambda: "crypt", "rclone crypt remote")
+    ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_REMOTE", lambda: f"{DRIVE_REMOTE.lower()}:unifi-backups", "Drive folder")
+    ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_PASSWORD", lambda: obscure(pw), "rclone-obscured UNIFI_BACKUP_PASSWORD")
+    ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_PASSWORD2", lambda: obscure(salt), "rclone-obscured UNIFI_BACKUP_SALT")
+
+    verb = "Would create" if a.dry_run else "Created"
+    print(f"\n{verb} {len(created)}: {', '.join(created) or 'nothing'}")
+    print(f"Already present, left untouched: {len(kept)}")
+    if created and not a.dry_run:
+        print("\nAlso copy TF_VAR_state_passphrase, UNIFI_BACKUP_PASSWORD and UNIFI_BACKUP_SALT into your "
+              "personal Bitwarden vault: without them you can't read state or Drive backups.")
+
+
+if __name__ == "__main__":
+    main()
