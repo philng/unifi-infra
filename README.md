@@ -468,12 +468,13 @@ shared, built-in app. For the biggest speed-up, use your own Google app
    4. **Create the client:** *Clients* → *Create client* → application type
       **Desktop app** → any name → *Create*. Copy the client ID and client
       secret.
-2. In Bitwarden Secrets Manager, add `RCLONE_CONFIG_GDRIVE_CLIENT_ID` and
-   `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET` with those values, and delete
-   `RCLONE_CONFIG_GDRIVE_TOKEN` (a sign-in only works with the app that made it).
-3. Run `./bootstrap.sh`. It signs in to Drive again with your app, then run
-   `mise run backup:check` (bootstrap would otherwise skip the check for 7
-   days after the last pass).
+2. Run `mise run secrets:drive-client`. It asks for the client ID and secret
+   (the secret isn't shown), signs in to Drive again with your app (opens a
+   browser), and saves `RCLONE_CONFIG_GDRIVE_CLIENT_ID`,
+   `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET` and a new `RCLONE_CONFIG_GDRIVE_TOKEN`
+   in Bitwarden (a sign-in only works with the app that made it). Nothing is
+   saved if you cancel the sign-in. Rerun it any time to change the client.
+3. Run `mise run backup:check`.
 
 What to know when switching apps:
 
@@ -567,6 +568,7 @@ mismatch.
 | `scripts/protect_generated.py` | adds `prevent_destroy`/`ignore_changes`, removes secrets and empty attributes |
 | `scripts/secrets_setup.py` | creates missing Bitwarden secrets (`mise run secrets:setup`) |
 | `scripts/secrets_escrow.py` | copies the recovery keys to your personal vault (`mise run secrets:escrow`) |
+| `scripts/drive_client.py` | switches Drive backups to your own Google app (`mise run secrets:drive-client`) |
 | `scripts/set_stage.py` | sets the rollout stage in `site.auto.tfvars` (`mise run stage -- <n>`) |
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/backup_move.sh` | moves Drive backups to the configured folder (`mise run backup:move`) |
