@@ -1,0 +1,170 @@
+# __generated__ by OpenTofu
+# Test fixture: shaped like `tofu plan -generate-config-out` output for an
+# existing LAN, SSID, zone and zone policy (every attribute written, unused
+# ones as "" / 0 / [] / null). Placeholder values only.
+resource "unifi_network" "existing_x" {
+  dhcp_dns = []
+  dhcp_enabled = true
+  dhcp_guarding = false
+  dhcp_guarding_trusted_servers = []
+  dhcp_lease = 0
+  dhcp_relay_enabled = false
+  dhcp_start = "192.168.1.6"
+  dhcp_stop = "192.168.1.254"
+  dhcp_v6_dns = []
+  dhcp_v6_dns_auto = false
+  dhcp_v6_enabled = false
+  dhcp_v6_lease = 0
+  dhcp_v6_start = ""
+  dhcp_v6_stop = ""
+  dhcpd_boot_enabled = false
+  dhcpd_boot_filename = ""
+  dhcpd_boot_server = ""
+  dhcpd_gateway = ""
+  dhcpd_gateway_enabled = false
+  domain_name = "localdomain"
+  enabled = false
+  firewall_zone_id = ""
+  igmp_snooping = false
+  internet_access_enabled = false
+  ipv6_interface_type = "none"
+  ipv6_pd_interface = ""
+  ipv6_pd_prefixid = ""
+  ipv6_pd_start = ""
+  ipv6_pd_stop = ""
+  ipv6_ra_enable = false
+  ipv6_ra_preferred_lifetime = 0
+  ipv6_ra_priority = ""
+  ipv6_ra_valid_lifetime = 0
+  ipv6_static_subnet = ""
+  multicast_dns = false
+  name = "Default"
+  network_group = "LAN"
+  network_isolation_enabled = false
+  purpose = "corporate"
+  subnet = "192.168.1.1/24"
+  uid_vpn_custom_routing = []
+  upnp_lan_enabled = false
+  vlan_id = 0
+  vpn_client_default_route = false
+  vpn_client_pull_dns = false
+  vpn_type = ""
+  wan_dhcp_v6_pd_size = 0
+  wan_dns = []
+  wan_egress_qos = 0
+  wan_gateway = ""
+  wan_gateway_v6 = ""
+  wan_ip = ""
+  wan_ipv6 = ""
+  wan_netmask = ""
+  wan_networkgroup = ""
+  wan_prefixlen = 0
+  wan_type = ""
+  wan_type_v6 = ""
+  wan_username = ""
+  wireguard_client_mode = ""
+  wireguard_client_peer_ip = ""
+  wireguard_client_peer_port = 0
+  wireguard_client_peer_public_key = ""
+  wireguard_client_preshared_key = ""
+  wireguard_client_preshared_key_enabled = false
+  wireguard_interface = ""
+  x_wan_password = "REDACTED"
+  x_wireguard_private_key = ""
+}
+
+resource "unifi_wlan" "existing_x" {
+  schedule {
+    day_of_week  = "mon"
+    duration     = 60
+    name         = ""
+    start_hour   = 0
+    start_minute = 0
+  }
+  ap_group_ids = []
+  bss_transition = false
+  fast_roaming_enabled = false
+  hide_ssid = false
+  is_guest = false
+  l2_isolation = false
+  mac_filter_enabled = false
+  mac_filter_list = []
+  mac_filter_policy = ""
+  minimum_data_rate_2g_kbps = 0
+  minimum_data_rate_5g_kbps = 0
+  multicast_enhance = false
+  name = "<SSID>"
+  network_id = "60bbbbbbbbbbbbbbbbbbbbbb"
+  no2ghz_oui = false
+  passphrase = "REDACTED"
+  pmf_mode = "optional"
+  proxy_arp = false
+  radius_profile_id = ""
+  security = "wpapsk"
+  uapsd = false
+  user_group_id = "60aaaaaaaaaaaaaaaaaaaaaa"
+  wlan_band = "both"
+  wlan_bands = []
+  wpa3_support = false
+  wpa3_transition = false
+}
+
+resource "unifi_firewall_zone" "existing_x" {
+  name = "Old zone"
+  networks = ["60bbbbbbbbbbbbbbbbbbbbbb"]
+}
+
+resource "unifi_firewall_zone_policy" "existing_x" {
+  action = "ALLOW"
+  auto_allow_return_traffic = false
+  connection_state_type = "ALL"
+  connection_states = []
+  description = ""
+  destination = {
+    app_category_ids = []
+    app_ids = []
+    ip_group_id = ""
+    ips = []
+    match_opposite_ips = false
+    match_opposite_networks = false
+    match_opposite_ports = false
+    network_ids = []
+    port = 0
+    port_group_id = ""
+    regions = []
+    web_domains = []
+    zone_id = "60cccccccccccccccccccccc"
+  }
+  enabled = false
+  ip_version = "BOTH"
+  logging = false
+  match_ip_sec_type = ""
+  match_opposite_protocol = false
+  name = "Old policy"
+  protocol = "all"
+  schedule = {
+    date = ""
+    date_end = ""
+    date_start = ""
+    mode = ""
+    repeat_on_days = []
+    time_all_day = false
+    time_from = ""
+    time_to = ""
+  }
+  source = {
+    client_macs = []
+    ip_group_id = ""
+    ips = []
+    mac = ""
+    macs = []
+    match_opposite_ips = false
+    match_opposite_networks = false
+    match_opposite_ports = false
+    network_ids = []
+    port = 0
+    port_group_id = ""
+    zone_id = "60cccccccccccccccccccccc"
+  }
+}
+
