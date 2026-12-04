@@ -255,8 +255,8 @@ the repo changed.
 **Fast path, if short outages are fine:** you don't have to stop at every
 stage. Set the highest stage you're ready for and run the same loop once; the
 plan includes everything from the earlier stages. Do the manual steps of each
-stage you skipped afterwards (stage 4: `mise run wifi:ppsk` and moving the Caséta bridge
-and Home Assistant). Stage 5 needs `homebase_port` set first, so stop at 4 until
+stage you skipped afterwards (stage 4: `mise run wifi:ppsk`, `mise run ports:move` for the Caséta bridge,
+and the Home Assistant VM tag). Stage 5 needs `homebase_port` set first, so stop at 4 until
 you have it. The stop rule above still applies.
 
 ### Stage 0: import existing config (no changes to the network)
@@ -360,11 +360,16 @@ addresses. Then:
    **Home Assistant**, close together. IoT can't open connections to Default,
    so Home Assistant on IoT can't reach a bridge still on Default. Both end up
    in IoT, where they reach each other directly (no policy needed).
-   * Caséta bridge (wired, gets 192.168.20.11): set its switch port's native
-     network to IoT in the UniFi app, then power-cycle the bridge.
+   * Caséta bridge (wired, gets 192.168.20.11): `mise run ports:move`. It finds
+     the switch port the bridge is plugged into from the controller's client
+     list, shows what it would change, and after you confirm sets that port's
+     native network to IoT. It skips uplinks, ports with several devices on
+     them (like a Proxmox host), the port your computer is on, and Wi-Fi
+     devices. Rerunning it is safe. Power-cycle the bridge if it doesn't get
+     its new address within a minute.
    * Home Assistant (gets 192.168.20.10): if it's a Proxmox VM, set its network
      device's VLAN tag to `20` (*VM → Hardware → Network Device*) and reboot it;
-     on bare metal, set its switch port's native network to IoT.
+     on bare metal, `mise run ports:move` handles it like the bridge.
    * Once they're on IoT, reboot each one (or renew its lease) so it picks up
      the fixed address. `homeassistant.local` keeps working, since mDNS is on.
      Check the Lutron integration in Home Assistant afterwards: if it was set
@@ -373,7 +378,8 @@ addresses. Then:
 ### Stage 5: HomeBase port
 
 Set `homebase_port` (`switch_mac`, `port_number`) in `site.auto.tfvars`. Run discover again with
-`--homebase-switch-mac` so the switch's current port overrides are captured,
+`--homebase-switch-mac` so the switch's current port overrides are captured
+(including any port `mise run ports:move` changed),
 then `mise run stage -- 5`. The plan should show **only** the HomeBase port changing.
 After applying, restart the HomeBase. The jack must run directly to a UniFi
 switch or UCG Fiber port, with no unmanaged switch in between.
@@ -614,6 +620,7 @@ mismatch.
 | `scripts/secrets_escrow.py` | copies the recovery keys to your personal vault (`mise run secrets:escrow`) |
 | `scripts/drive_client.py` | switches Drive backups to your own Google app (`mise run secrets:drive-client`) |
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
+| `scripts/move_ports.py` | moves wired reserved devices to their network by their switch port (`mise run ports:move`) |
 | `scripts/set_stage.py` | sets the rollout stage in `site.auto.tfvars` (`mise run stage -- <n>`) |
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/backup_move.sh` | moves Drive backups to the configured folder (`mise run backup:move`) |
