@@ -37,7 +37,8 @@ git pull && ./bootstrap.sh
    (`mise run secrets:escrow`, see [Recovery keys](#recovery-keys)). It asks
    only until they're copied.
 5. `tofu init`, and checks the encrypted Drive backup remote
-   (`mise run backup:check`, which also creates its folder on first run).
+   (`mise run backup:move`, then `mise run backup:check`, which also creates
+   the `Backups/unifi-infra` folder on Drive on first run).
 6. Stage 0: discovery, generates and protects the read-only import config,
    then shows the plan.
 
@@ -166,7 +167,7 @@ so you can rerun it anytime (`-- --dry-run` shows what it would do).
 | `TF_VAR_wifi_passphrase_iot`, `TF_VAR_wifi_passphrase_guest`, `WIFI_PPSK_CAMERAS` | generated, easy to type (`abcde-fghjk-…`, no 0/O/1/l) |
 | `UNIFI_BACKUP_PASSWORD`, `UNIFI_BACKUP_SALT` | generated (Drive backup encryption, **don't lose them**) |
 | `RCLONE_CONFIG_GDRIVE_*` | `rclone authorize drive` opens a browser for the Google sign-in (scope `drive.file`, which only covers files rclone creates). The token is stored here, so no `rclone.conf` is needed on any machine |
-| `RCLONE_CONFIG_UNIFIBACKUP_*` | crypt remote over `gdrive:unifi-backups`, with the password and salt run through `rclone obscure` as rclone requires |
+| `RCLONE_CONFIG_UNIFIBACKUP_*` | crypt remote, with the password and salt run through `rclone obscure` as rclone requires. Its Drive folder isn't a secret: it's `UNIFI_BACKUP_DRIVE_PATH` in `mise.toml` (default `Backups/unifi-infra`) |
 
 ### Recovery keys
 
@@ -343,6 +344,26 @@ isn't set up, or Drive is unreachable, the upload prints a warning and the
 apply still runs, because the local snapshot already exists. Don't let a
 Drive hiccup stop a network change.
 
+**Where:** the Drive folder `Backups/unifi-infra`, which holds one encrypted
+subfolder per snapshot plus `site/` for the site files and state. To use
+another folder, change `UNIFI_BACKUP_DRIVE_PATH` in `mise.toml`, then move
+what's already there:
+
+```sh
+mise run backup:move -- <old/folder>   # e.g. Backups/unifi-infra
+```
+
+The move happens on Drive's side, without downloading or decrypting anything.
+Rerunning it is safe. Setups from before this folder was configurable kept it
+in Bitwarden (`unifi-backups`). `./bootstrap.sh` runs `mise run backup:move`
+without arguments, which moves those backups here and removes that old
+Bitwarden entry.
+
+The Google sign-in only covers files rclone created (scope `drive.file`).
+So if you already have your own `Backups` folder, rclone can't see it, and
+Drive shows a second `Backups` folder next to it. That's harmless. Choose
+another `UNIFI_BACKUP_DRIVE_PATH` if it bothers you.
+
 **Setup:** `mise run secrets:setup` does all of it, including the Google
 sign-in. To check it, or to find out why it doesn't work:
 
@@ -355,8 +376,8 @@ Google sign-in, creates the backup folder on Drive if it's missing, and does an
 encrypted write, read and delete. On failure it prints rclone's own error and
 what to do. `./bootstrap.sh` runs the same check.
 
-To use a different remote name, change `UNIFI_BACKUP_REMOTE` in `mise.toml`
-and the `RCLONE_CONFIG_<NAME>_*` keys to match.
+To use a different rclone remote name, change `UNIFI_BACKUP_REMOTE` in
+`mise.toml` and the `RCLONE_CONFIG_<NAME>_*` keys to match.
 
 **To restore from Drive:**
 
@@ -428,6 +449,8 @@ mismatch.
 | `scripts/secrets_escrow.py` | copies the recovery keys to your personal vault (`mise run secrets:escrow`) |
 | `scripts/set_stage.py` | sets the rollout stage in `site.auto.tfvars` (`mise run stage -- <n>`) |
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
+| `scripts/backup_move.sh` | moves Drive backups to the configured folder (`mise run backup:move`) |
+| `bin/backup-path-env` | points the crypt remote at `UNIFI_BACKUP_DRIVE_PATH` (used by `bin/tf-env`) |
 | `scripts/backup_check.sh` | diagnoses the Drive backup remote (`mise run backup:check`) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/verify.py` | read-only post-apply check against the controller |

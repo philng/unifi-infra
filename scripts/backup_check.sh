@@ -16,10 +16,10 @@ run() { # run rclone, show its error output only if it fails
 }
 
 command -v rclone >/dev/null || fail "rclone not found: run mise install"
-echo "Remote: $remote:"
+echo "Remote: $remote: (encrypted) -> ${UNIFI_BACKUP_TARGET:-?} on Drive"
 missing=0
 for k in RCLONE_CONFIG_GDRIVE_TYPE RCLONE_CONFIG_GDRIVE_SCOPE RCLONE_CONFIG_GDRIVE_TOKEN \
-         "RCLONE_CONFIG_${R}_TYPE" "RCLONE_CONFIG_${R}_REMOTE" \
+         "RCLONE_CONFIG_${R}_TYPE" \
          "RCLONE_CONFIG_${R}_PASSWORD" "RCLONE_CONFIG_${R}_PASSWORD2"; do
   if [ -n "${!k:-}" ]; then echo "  ok      $k"; else echo "  MISSING $k"; missing=1; fi
 done
