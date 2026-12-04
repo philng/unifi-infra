@@ -179,15 +179,15 @@ def main():
         "zones": (v2 + "/firewall/zone", None),
         "policies": (v2 + "/firewall-policies", None),
     }
-    for name, (path, shape) in dumps.items():
+    for dump, (path, shape) in dumps.items():
         try:
             data = c.get(path)
         except Exception as e:  # e.g. ZBF endpoints before migration
-            print(f"warning: {name}: {e}", file=sys.stderr)
+            print(f"warning: {dump}: {e}", file=sys.stderr)
             continue
-        with open(os.path.join(out, f"{name}.json"), "w") as f:
+        with open(os.path.join(out, f"{dump}.json"), "w") as f:
             json.dump(shape(data) if shape else data, f, indent=2, sort_keys=True)
-        print(f"  saved {name}.json")
+        print(f"  saved {dump}.json")
 
     unf_ok = False
     try:
