@@ -9,7 +9,8 @@
 #   Homelab         VLAN 50  <lan_prefix>.50.0/24  Proxmox guests
 #
 # The third octet matches the VLAN id. A network that already exists on the
-# controller (found by discover.py) keeps its current subnet.
+# controller (found by discover.py) keeps its current subnet at stage 1 and is
+# renumbered to that scheme at stage 2. Default (VLAN 1) is never touched.
 #
 # mDNS (the gateway's mDNS reflector) is enabled on Trusted and IoT so phones
 # can discover IoT devices across VLANs.
@@ -23,10 +24,12 @@ locals {
     homelab = { name = "Homelab", vlan_id = var.homelab.vlan_id, purpose = "corporate", mdns = var.homelab_mdns, subnet = var.homelab.subnet }
   }
 
-  # Subnet precedence: already on the controller > set explicitly > derived.
+  # Subnet precedence: set explicitly > derived (<lan_prefix>.<VLAN>.0/24).
+  # Before stage 2, a network already on the controller keeps its subnet.
+  renumber = var.stage >= 2
   network_subnets = {
     for k, n in local.network_defs : k => (
-      contains(keys(var.discovered.network_subnets), k)
+      !local.renumber && n.subnet == null && contains(keys(var.discovered.network_subnets), k)
       ? "${cidrhost(var.discovered.network_subnets[k], 0)}/${split("/", var.discovered.network_subnets[k])[1]}"
       : coalesce(n.subnet, "${var.lan_prefix}.${n.vlan_id}.0/24")
     )

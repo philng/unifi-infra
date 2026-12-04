@@ -6,7 +6,7 @@
 # scripts/discover.py) and only the HomeBase port is changed.
 # ---------------------------------------------------------------------------
 locals {
-  manage_homebase_port = var.stage >= 4 && var.homebase_port.switch_mac != null && var.homebase_port.port_number != null
+  manage_homebase_port = var.stage >= 5 && var.homebase_port.switch_mac != null && var.homebase_port.port_number != null
 
   homebase_override = {
     for n in(local.manage_homebase_port ? [var.homebase_port.port_number] : []) :

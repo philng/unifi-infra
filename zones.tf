@@ -7,7 +7,7 @@
 # Each custom zone holds exactly one of our networks.
 # ---------------------------------------------------------------------------
 data "unifi_firewall_zone" "builtin" {
-  for_each = var.stage >= 2 ? var.builtin_zone_names : {}
+  for_each = var.stage >= 3 ? var.builtin_zone_names : {}
   name     = each.value
 }
 
@@ -26,7 +26,7 @@ locals {
 }
 
 resource "unifi_firewall_zone" "custom" {
-  for_each = var.stage >= 2 ? local.custom_zones : {}
+  for_each = var.stage >= 3 ? local.custom_zones : {}
 
   name     = each.value
   networks = [unifi_network.this[each.key].id]

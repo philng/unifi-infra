@@ -1,7 +1,8 @@
 # Non-secret settings. Secrets come from Bitwarden via ./bin/tf (see README).
 
 # Rollout stage, raise one step at a time: 0 import only, 1 networks,
-# 2 zones + firewall, 3 SSIDs + reservations, 4 HomeBase port.
+# 2 renumber existing networks, 3 zones + firewall, 4 SSIDs + reservations,
+# 5 HomeBase port.
 # Don't edit it here: `mise run stage -- <n>` sets it in the gitignored
 # site.auto.tfvars, which overrides this default.
 stage = 0
@@ -29,5 +30,5 @@ lutron_bridge = {
   zone = "iot" # gets host .11 of the IoT subnet (192.168.20.11)
 }
 
-# HomeBase switch port (stage 4): set homebase_port in site.auto.tfvars, e.g.
+# HomeBase switch port (stage 5): set homebase_port in site.auto.tfvars, e.g.
 #   homebase_port = { switch_mac = "aa:bb:cc:dd:ee:00", port_number = 5 }

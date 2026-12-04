@@ -33,15 +33,15 @@ output "expected" {
         mdns   = n.mdns
       }
     }
-    zones = var.stage < 2 ? {} : {
+    zones = var.stage < 3 ? {} : {
       for k, z in local.custom_zones : z => [local.networks[k].name]
     }
-    policies = var.stage < 2 ? [] : sort([for k, _ in local.policies : "tofu: ${k}"])
-    wlans = var.stage < 3 ? {} : merge(
+    policies = var.stage < 3 ? [] : sort([for k, _ in local.policies : "tofu: ${k}"])
+    wlans = var.stage < 4 ? {} : merge(
       { for k, w in local.wlans : w.name => local.networks[w.network].name },
       { "${var.ssid_base}-IoT" = local.networks["iot"].name },
     )
-    reservations = var.stage < 3 ? {} : { for k, r in local.reservations : lower(r.mac) => r.ip }
+    reservations = var.stage < 4 ? {} : { for k, r in local.reservations : lower(r.mac) => r.ip }
     homebase_port = !local.manage_homebase_port ? null : {
       switch_mac = lower(var.homebase_port.switch_mac)
       port       = var.homebase_port.port_number

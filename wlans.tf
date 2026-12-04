@@ -19,7 +19,7 @@ locals {
 }
 
 resource "unifi_wlan" "this" {
-  for_each = var.stage >= 3 ? local.wlans : {}
+  for_each = var.stage >= 4 ? local.wlans : {}
 
   name          = each.value.name
   security      = "wpapsk"
@@ -41,7 +41,7 @@ resource "unifi_wlan" "this" {
 }
 
 resource "unifi_wlan" "home_iot" {
-  count = var.stage >= 3 ? 1 : 0
+  count = var.stage >= 4 ? 1 : 0
 
   name          = "${var.ssid_base}-IoT"
   security      = "wpapsk"

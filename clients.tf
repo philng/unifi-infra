@@ -15,7 +15,7 @@ locals {
 }
 
 resource "unifi_user" "reservation" {
-  for_each = var.stage >= 3 ? local.reservations : {}
+  for_each = var.stage >= 4 ? local.reservations : {}
 
   name       = each.value.name
   mac        = lower(each.value.mac)

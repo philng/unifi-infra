@@ -36,18 +36,21 @@ variable "ssid_base" {
 # ---------------------------------------------------------------------------
 # Rollout stage, following the plan's build order so nothing drops at once:
 #   0  import existing config only (read-only, protected); create nothing
-#   1  create networks (VLANs) - no clients on them yet, safe
-#   2  zones + firewall policies
-#   3  SSIDs + DHCP reservations (HA and Caseta bridge) - devices start moving
-#   4  HomeBase switch port -> Cameras native VLAN (then restart the HomeBase)
+#   1  create networks (VLANs) - no clients on them yet, safe. Networks that
+#      already exist are adopted with their current subnet.
+#   2  renumber adopted networks to <lan_prefix>.<VLAN>.0/24 - devices on them
+#      get new addresses (README: Stage 2)
+#   3  zones + firewall policies
+#   4  SSIDs + DHCP reservations (HA and Caseta bridge) - devices start moving
+#   5  HomeBase switch port -> Cameras native VLAN (then restart the HomeBase)
 # ---------------------------------------------------------------------------
 variable "stage" {
-  description = "Rollout stage 0-4, see comment above. Raise one step at a time."
+  description = "Rollout stage 0-5, see comment above. Raise one step at a time."
   type        = number
   default     = 0
   validation {
-    condition     = contains([0, 1, 2, 3, 4], var.stage)
-    error_message = "stage must be 0, 1, 2, 3 or 4."
+    condition     = contains([0, 1, 2, 3, 4, 5], var.stage)
+    error_message = "stage must be 0, 1, 2, 3, 4 or 5."
   }
 }
 

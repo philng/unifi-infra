@@ -18,7 +18,7 @@ variables {
   wifi_passphrase_iot     = "y"
   wifi_passphrase_guest   = "z"
   ssid_base               = "ExampleNet"
-  stage                   = 4
+  stage                   = 5
 }
 
 run "stage_0_creates_nothing" {
@@ -121,7 +121,22 @@ run "reservations_from_discovered_macs" {
   }
 }
 
-run "existing_subnets_and_gateway_prefix_win" {
+run "existing_subnet_kept_at_stage_1" {
+  command = plan
+
+  variables {
+    stage      = 1
+    lan_prefix = "10.1"
+    discovered = { network_subnets = { iot = "172.16.20.1/24" } }
+  }
+
+  assert {
+    condition     = unifi_network.this["iot"].subnet == "172.16.20.1/24" && unifi_network.this["cameras"].subnet == "10.1.30.1/24"
+    error_message = "stage 1 must adopt the existing IoT subnet unchanged; new ones follow lan_prefix"
+  }
+}
+
+run "existing_subnet_renumbered_from_stage_2" {
   command = plan
 
   variables {
@@ -131,11 +146,11 @@ run "existing_subnets_and_gateway_prefix_win" {
   }
 
   assert {
-    condition     = unifi_network.this["iot"].subnet == "172.16.20.1/24" && unifi_network.this["cameras"].subnet == "10.1.30.1/24"
-    error_message = "existing IoT subnet must be kept; new ones follow lan_prefix"
+    condition     = unifi_network.this["iot"].subnet == "10.1.20.1/24" && unifi_network.this["iot"].dhcp_start == "10.1.20.6"
+    error_message = "from stage 2 every network follows <lan_prefix>.<VLAN>.0/24"
   }
   assert {
-    condition     = unifi_user.reservation["haos"].fixed_ip == "172.16.20.10" && unifi_user.reservation["lutron"].fixed_ip == "172.16.20.11"
-    error_message = "reservations follow the IoT subnet"
+    condition     = unifi_user.reservation["haos"].fixed_ip == "10.1.20.10" && unifi_user.reservation["lutron"].fixed_ip == "10.1.20.11"
+    error_message = "reservations follow the renumbered IoT subnet"
   }
 }
