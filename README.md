@@ -36,7 +36,8 @@ git pull && ./bootstrap.sh
 4. Offers to copy the recovery keys into your personal Bitwarden vault
    (`mise run secrets:escrow`, see [Recovery keys](#recovery-keys)). It asks
    only until they're copied.
-5. `tofu init`, and checks the encrypted Drive backup remote.
+5. `tofu init`, and checks the encrypted Drive backup remote
+   (`mise run backup:check`, which also creates its folder on first run).
 6. Stage 0: discovery, generates and protects the read-only import config,
    then shows the plan.
 
@@ -185,6 +186,9 @@ session key are never saved, and the values are never printed. Rerunning it
 creates the note, updates it if a key changed, or leaves it alone.
 `secrets:setup` (and so `bootstrap.sh`) offers to run it until it has. For a
 self-hosted or EU vault, run `bw config server <url>` once first.
+If `bw` says *Please update your app*, the pinned version is too old for
+Bitwarden's servers: run `git pull && ./bootstrap.sh` to install the version
+now pinned in `mise.toml`, then `mise run secrets:escrow`.
 
 `mise tasks` lists everything. The live tasks (`discover`, `plan`,
 `snapshot`, `apply`, `verify`, `backup:*`) inject secrets with `bws run`. The
@@ -340,9 +344,16 @@ apply still runs, because the local snapshot already exists. Don't let a
 Drive hiccup stop a network change.
 
 **Setup:** `mise run secrets:setup` does all of it, including the Google
-sign-in. To check it: `mise run snapshot` should end with
-`uploaded to unifibackup:<timestamp> (encrypted)`, and `mise run backup:list`
-lists it.
+sign-in. To check it, or to find out why it doesn't work:
+
+```sh
+mise run backup:check
+```
+
+It lists which rclone settings are in Bitwarden (names only), tests the
+Google sign-in, creates the backup folder on Drive if it's missing, and does an
+encrypted write, read and delete. On failure it prints rclone's own error and
+what to do. `./bootstrap.sh` runs the same check.
 
 To use a different remote name, change `UNIFI_BACKUP_REMOTE` in `mise.toml`
 and the `RCLONE_CONFIG_<NAME>_*` keys to match.
@@ -417,6 +428,7 @@ mismatch.
 | `scripts/secrets_escrow.py` | copies the recovery keys to your personal vault (`mise run secrets:escrow`) |
 | `scripts/set_stage.py` | sets the rollout stage in `site.auto.tfvars` (`mise run stage -- <n>`) |
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
+| `scripts/backup_check.sh` | diagnoses the Drive backup remote (`mise run backup:check`) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/verify.py` | read-only post-apply check against the controller |
 | `bootstrap.sh` | one-command, resumable setup (see Quick start) |
