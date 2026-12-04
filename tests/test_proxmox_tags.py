@@ -46,6 +46,28 @@ class Plan(unittest.TestCase):
         self.assertIn("already on IoT", notes[0])
 
 
+class Bridge(unittest.TestCase):
+    def test_update_body(self):
+        cur = {"iface": "vmbr0", "type": "bridge", "cidr": "192.0.2.5/24", "address": "192.0.2.5",
+               "netmask": "255.255.255.0", "gateway": "192.0.2.1", "bridge_ports": "eno1",
+               "bridge_stp": "off", "bridge_fd": "0", "autostart": 1, "active": 1, "families": ["inet"]}
+        self.assertEqual(pt.bridge_update(cur), {
+            "cidr": "192.0.2.5/24", "gateway": "192.0.2.1", "bridge_ports": "eno1", "autostart": 1,
+            "type": "bridge", "bridge_vlan_aware": 1})
+
+    def test_update_body_without_cidr(self):
+        body = pt.bridge_update({"address": "192.0.2.5", "netmask": "24", "bridge_ports": "eno1"})
+        self.assertEqual((body["address"], body["netmask"]), ("192.0.2.5", "24"))
+
+    def test_error_detail(self):
+        import io
+        import urllib.error
+        err = urllib.error.HTTPError("u", 400, "Parameter verification failed.", {},
+                                     io.BytesIO(b'{"errors":{"bridge_stp":"property is not defined in schema"}}'))
+        self.assertIn("bridge_stp: property is not defined", pt.http_error_detail(err))
+        self.assertIn("permissions", pt.http_error_detail(urllib.error.HTTPError("u", 403, "x", {}, io.BytesIO(b""))))
+
+
 class Token(unittest.TestCase):
     def test_shape(self):
         self.assertTrue(proxmox_secret.valid_token("root@pam!unifi-infra=12345678-1234-1234-1234-123456789abc"))
