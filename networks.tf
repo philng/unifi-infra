@@ -16,7 +16,9 @@
 # Default (VLAN 1) and WAN networks are never touched.
 #
 # mDNS (the gateway's mDNS reflector) is enabled on Trusted and IoT so phones
-# can discover IoT devices across VLANs.
+# can discover IoT devices across VLANs. The value is only sent when a network
+# is created: some consoles keep mDNS on regardless of what the API sends, so
+# later drift is ignored instead of showing up in every plan (verify reports it).
 #
 # Guest is a normal ("corporate") network: on Zone-Based Firewall consoles the
 # controller saves guest-purpose networks as corporate anyway, and purpose can
@@ -91,5 +93,6 @@ resource "unifi_network" "this" {
 
   lifecycle {
     prevent_destroy = true
+    ignore_changes  = [multicast_dns]
   }
 }

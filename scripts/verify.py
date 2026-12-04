@@ -22,7 +22,7 @@ def main():
     c = Client()
     v1, v2 = c.v1, c.v2
 
-    ok, bad = [], []
+    ok, bad, notes = [], [], []
 
     def check(cond, msg):
         (ok if cond else bad).append(msg)
@@ -42,7 +42,11 @@ def main():
             continue
         check(str(n.get("vlan")) == str(want["vlan"]), f"network {name} VLAN {want['vlan']} (got {n.get('vlan')})")
         check(n.get("ip_subnet") == want["subnet"], f"network {name} subnet {want['subnet']} (got {n.get('ip_subnet')})")
-        check(bool(n.get("mdns_enabled")) == want["mdns"], f"network {name} mDNS {'on' if want['mdns'] else 'off'} (got {n.get('mdns_enabled')})")
+        if want["mdns"]:
+            check(bool(n.get("mdns_enabled")), f"network {name} mDNS on (got {n.get('mdns_enabled')})")
+        elif n.get("mdns_enabled"):
+            # The console can keep mDNS on whatever the API sends (README: mDNS reflector).
+            notes.append(f"network {name} has mDNS on (planned off); turn it off in the UniFi app if you want")
 
     if exp.get("zones") or exp.get("policies"):
         zones = c.get(v2 + "/firewall/zone")
@@ -75,6 +79,8 @@ def main():
         print(f"  ok    {m}")
     for m in bad:
         print(f"  FAIL  {m}")
+    for m in notes:
+        print(f"  note  {m}")
     print(f"\nstage {exp.get('stage')}: {len(ok)} ok, {len(bad)} failed")
     if exp.get("stage") == 0 and not bad:
         print("Stage 0 only imports: nothing on the controller changed, so there's nothing more to check.\n"
