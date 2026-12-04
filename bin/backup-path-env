@@ -10,4 +10,8 @@ var="RCLONE_CONFIG_${r}_REMOTE"
 export UNIFI_BACKUP_LEGACY_TARGET="${!var:-}"
 export UNIFI_BACKUP_TARGET="gdrive:${UNIFI_BACKUP_DRIVE_PATH:-Backups/unifi-infra}"
 export "$var=$UNIFI_BACKUP_TARGET"
+# Readable file names on Drive (<name>.bin), so each snapshot's timestamp and
+# description show there; contents stay encrypted. Older backups with encrypted
+# names are renamed by `mise run backup:names` (./bootstrap.sh runs it).
+export "RCLONE_CONFIG_${r}_FILENAME_ENCRYPTION=off"
 exec "$@"
