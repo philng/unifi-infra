@@ -71,7 +71,7 @@ get .10 and .11 in the IoT subnet. Run `./bin/tf output addresses` to see the
 actual values.
 
 **SSIDs:** `<SSID>` → Trusted (WPA2/WPA3, visible), `<SSID>-IoT` →
-IoT (WPA2, plus a Cameras PPSK you add in the UI), `<SSID>-Guest` → Guest.
+IoT (WPA2, plus a Cameras PPSK set by `mise run wifi:ppsk`), `<SSID>-Guest` → Guest.
 
 **Firewall (zone policies, all named `tofu: …`):**
 
@@ -216,9 +216,10 @@ now pinned in `mise.toml`, then `mise run secrets:escrow`.
 offline ones (`check`, `test`, `lint`) need no secrets.
 
 **Changing a Wi-Fi password:** edit the secret in Bitwarden, then run
-`mise run plan` and `mise run apply`. The exception is `<SSID>-IoT`.
-Change its password in the UniFi UI, because tofu ignores that SSID after
-creation so it can never strip the PPSK key (the provider has no PPSK support).
+`mise run plan` and `mise run apply`. The exception is `<SSID>-IoT`: tofu
+ignores that SSID after creation so it can never strip the PPSK key (the
+provider has no PPSK support). Edit `TF_VAR_wifi_passphrase_iot` or
+`WIFI_PPSK_CAMERAS` in Bitwarden, then run `mise run wifi:ppsk`.
 
 ## Rollout
 
@@ -242,7 +243,7 @@ the repo changed.
 **Fast path, if short outages are fine:** you don't have to stop at every
 stage. Set the highest stage you're ready for and run the same loop once; the
 plan includes everything from the earlier stages. Do the manual steps of each
-stage you skipped afterwards (stage 4: Cameras PPSK and moving the Caséta bridge
+stage you skipped afterwards (stage 4: `mise run wifi:ppsk` and moving the Caséta bridge
 and Home Assistant). Stage 5 needs `homebase_port` set first, so stop at 4 until
 you have it. The stop rule above still applies.
 
@@ -338,9 +339,11 @@ Check that `clients.auto.tfvars.json` has MACs for `haos` and `lutron`
 it moving to the Trusted network, so its clients reconnect and get 192.168.10.x
 addresses. Then:
 
-1. Add the Cameras PPSK in the UI: *WiFi → <SSID>-IoT → Private
-   Pre-Shared Keys*, using `WIFI_PPSK_CAMERAS` from Bitwarden, on network
-   Cameras.
+1. Add the Cameras key: `mise run wifi:ppsk`. It turns on private pre-shared
+   keys for `<SSID>-IoT` with two keys, the IoT password on IoT and
+   `WIFI_PPSK_CAMERAS` on Cameras, and keeps any other keys you added. If the
+   console refuses, it says so: add the key in the UniFi app under *WiFi →
+   <SSID>-IoT → Private Pre-Shared Keys* instead.
 2. Move devices over a few at a time. Start with the **Caséta bridge**, then
    **Home Assistant**, close together. IoT can't open connections to Default,
    so Home Assistant on IoT can't reach a bridge still on Default. Both end up
@@ -598,6 +601,7 @@ mismatch.
 | `scripts/secrets_setup.py` | creates missing Bitwarden secrets (`mise run secrets:setup`) |
 | `scripts/secrets_escrow.py` | copies the recovery keys to your personal vault (`mise run secrets:escrow`) |
 | `scripts/drive_client.py` | switches Drive backups to your own Google app (`mise run secrets:drive-client`) |
+| `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
 | `scripts/set_stage.py` | sets the rollout stage in `site.auto.tfvars` (`mise run stage -- <n>`) |
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/backup_move.sh` | moves Drive backups to the configured folder (`mise run backup:move`) |

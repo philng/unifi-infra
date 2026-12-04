@@ -162,7 +162,7 @@ def main():
     ensure("TF_VAR_state_passphrase", strong, "Encrypts OpenTofu state. Losing it = losing state.")
     ensure("TF_VAR_wifi_passphrase_iot", wifi_pass, "IoT SSID password (set at creation)")
     ensure("TF_VAR_wifi_passphrase_guest", wifi_pass, "Guest SSID password")
-    ensure("WIFI_PPSK_CAMERAS", wifi_pass, "Cameras PPSK on the IoT SSID (enter in UniFi UI)")
+    ensure("WIFI_PPSK_CAMERAS", wifi_pass, "Cameras PPSK on the IoT SSID (mise run wifi:ppsk)")
 
     # --- encrypted Drive backups ---
     pw = ensure("UNIFI_BACKUP_PASSWORD", strong, "rclone crypt password. Losing it = Drive backups unreadable.")

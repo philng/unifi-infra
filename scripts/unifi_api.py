@@ -70,6 +70,10 @@ class Client:
         with self._open(path, data=data, method="POST", timeout=timeout) as r:
             return json.load(r)
 
+    def put(self, path, data, timeout=60):
+        with self._open(path, data=data, method="PUT", timeout=timeout) as r:
+            return json.load(r)
+
     def download(self, path, dest, timeout=300):
         with self._open(path, timeout=timeout) as r, open(dest, "wb") as f:
             f.write(r.read())
