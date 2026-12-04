@@ -120,8 +120,15 @@ class Bw:
         key = subprocess.run(["bw", "login" if status == "unauthenticated" else "unlock", "--raw"],
                              stdout=subprocess.PIPE, text=True, env=self.env).stdout.strip()
         if not key:
-            sys.exit("Bitwarden login/unlock did not complete.")
+            sys.exit("Bitwarden login/unlock did not complete. If Bitwarden said \"Please update your app\", "
+                     "the pinned bw CLI is too old for the server: run `git pull && ./bootstrap.sh` "
+                     "(it installs the bw version pinned in mise.toml), then `mise run secrets:escrow`. "
+                     f"Installed: bw {self.version()}.")
         self.env["BW_SESSION"] = key
+
+    def version(self):
+        r = subprocess.run(["bw", "--version"], capture_output=True, text=True)
+        return r.stdout.strip() or "unknown"
 
     def encoded(self, item):
         return base64.b64encode(json.dumps(item).encode()).decode()

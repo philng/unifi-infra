@@ -15,6 +15,9 @@ if ! command -v mise >/dev/null 2>&1; then
   export PATH="$HOME/.local/bin:$PATH"
 fi
 mise trust -q . && mise install
+# Use the pinned tools and mise.toml's [env] (e.g. UNIFI_BACKUP_REMOTE) for the
+# rest of this script, even if mise isn't activated in your shell.
+eval "$(mise env -s bash)"
 
 step "Bitwarden credentials"
 for name in BWS_ACCESS_TOKEN BWS_PROJECT_ID; do
@@ -33,10 +36,11 @@ step "OpenTofu init"
 bin/tf init -input=false >/dev/null && echo "initialised"
 
 step "Encrypted Drive backup remote"
-if bin/tf-env sh -c 'rclone lsd "$UNIFI_BACKUP_REMOTE:" >/dev/null 2>&1'; then
-  echo "reachable"
-else
-  echo "WARNING: Drive backup remote not reachable; snapshots will stay local only."
+# Same as `mise run backup:check`: creates the folder on first run and prints
+# rclone's own error if something's wrong.
+if ! bin/tf-env scripts/backup_check.sh; then
+  echo "WARNING: Drive backup remote not working (see above); snapshots will stay local only."
+  echo "Fix it, then check again with: mise run backup:check"
 fi
 
 step "Stage 0: import existing config (read-only)"

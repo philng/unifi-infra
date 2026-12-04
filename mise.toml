@@ -6,7 +6,7 @@ opentofu = "1.10.7"
 "aqua:bitwarden/sdk-sm" = "2.0.0" # bws, Bitwarden Secrets Manager CLI
 tflint = "0.59.1"
 rclone = "1.71.2" # encrypted off-site copy of pre-apply snapshots
-"aqua:bitwarden/clients" = "2025.11.0" # bw, Bitwarden password manager CLI (secrets:escrow)
+"aqua:bitwarden/clients" = "2026.11.1" # bw, Bitwarden password manager CLI (secrets:escrow)
 python = "3.12"
 
 [env]
@@ -36,7 +36,7 @@ run = [
   "tflint --init",
   "tflint --format compact",
   "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/secrets_escrow.py scripts/set_stage.py scripts/check_public_safe.py",
-  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds scripts/site_sync.sh",
+  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds scripts/site_sync.sh scripts/backup_check.sh",
 ]
 
 [tasks.validate]
@@ -55,7 +55,11 @@ run = "python3 scripts/check_public_safe.py"
 
 [tasks.check]
 description = "Everything CI runs"
-depends = ["check:fmt", "check:public", "lint", "validate", "test"]
+depends = ["check:fmt", "check:public", "check:tools", "lint", "validate", "test"]
+
+[tasks."check:tools"]
+description = "Pinned CLIs install and run"
+run = ["bws --version", "bw --version", "rclone version", "tofu version"]
 
 # ---------- live (talks to the controller; secrets via bws) ----------
 
@@ -82,6 +86,10 @@ run = "./bin/tf plan -out=tfplan"
 [tasks.snapshot]
 description = "Back up the controller (.unf) and dump its config as JSON to snapshots/"
 run = "./bin/tf-env python3 scripts/snapshot.py"
+
+[tasks."backup:check"]
+description = "Diagnose the encrypted Drive backup remote (sign-in, folder, encrypted round trip)"
+run = "./bin/tf-env scripts/backup_check.sh"
 
 [tasks."backup:list"]
 description = "List snapshots stored on the encrypted Drive remote"
