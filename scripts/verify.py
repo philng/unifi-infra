@@ -28,6 +28,10 @@ def main():
         (ok if cond else bad).append(msg)
 
     nets = c.get(v1 + "/rest/networkconf")
+    check(bool(nets), f"controller reachable ({len(nets)} networks readable)")
+    by_id = {n["_id"]: n for n in nets}
+    for key, nid in sorted((exp.get("adopted_networks") or {}).items()):
+        check(nid in by_id, f"existing network for {key} still there ({by_id.get(nid, {}).get('name')!r})")
     by_name = {n.get("name"): n for n in nets}
     id_to_name = {n["_id"]: n.get("name") for n in nets}
 
@@ -72,6 +76,9 @@ def main():
     for m in bad:
         print(f"  FAIL  {m}")
     print(f"\nstage {exp.get('stage')}: {len(ok)} ok, {len(bad)} failed")
+    if exp.get("stage") == 0 and not bad:
+        print("Stage 0 only imports: nothing on the controller changed, so there's nothing more to check.\n"
+              "Next (README, Rollout): mise run stage -- 1, then mise run plan.")
     sys.exit(1 if bad else 0)
 
 

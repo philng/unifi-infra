@@ -26,6 +26,8 @@ output "lutron_policy_note" {
 output "expected" {
   value = {
     stage = var.stage
+    # Existing networks this config adopts (checked at every stage, even 0).
+    adopted_networks = var.discovered.networks
     networks = {
       for k, n in local.active_networks : n.name => {
         vlan   = n.vlan_id

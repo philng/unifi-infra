@@ -233,7 +233,7 @@ import config, and ended with `mise run plan`. Check the inventory in
 
 ```sh
 mise run apply     # snapshot first; also backs up the generated site files to Drive (encrypted)
-mise run verify
+mise run verify    # stage 0: controller reachable, adopted networks still there
 ```
 
 The generated files describe your network, so they're gitignored and never
@@ -432,6 +432,15 @@ writes a small encrypted file (`.backup-check`, overwritten each time) and
 reads it back. That's three Drive calls, a few seconds each. On failure it
 prints rclone's own error and what to do. `./bootstrap.sh` runs the same
 check, but skips it for 7 days after it passes.
+
+**Nothing waits forever:** each upload or download in the backup scripts
+stops after 5 minutes (`UNIFI_BACKUP_TIMEOUT` in `mise.toml`), stalled
+connections give up after a minute, and long transfers print a progress line
+every 15 seconds. The site backup at the end of `mise run apply` runs after
+the apply has finished and the state is saved, so if it fails or you press
+Ctrl-C there, your network and local state are fine: rerun just that step
+with `mise run site:backup` (and `mise run backup:check` if it keeps
+failing).
 
 **If Drive is slow:** each rclone call takes a few seconds on its own, mostly
 because every call refreshes the sign-in and Google throttles rclone's
