@@ -39,8 +39,8 @@ git pull && ./bootstrap.sh
 5. `tofu init`, and checks the encrypted Drive backup remote
    (`mise run backup:move`, then `mise run backup:check`, which also creates
    the `Backups/unifi-infra` folder on Drive on first run).
-6. Stage 0: discovery, generates and protects the read-only import config,
-   then shows the plan.
+6. Stage 0: discovery (read-only, rerun every time so it picks up changes),
+   generates and protects the read-only import config, then shows the plan.
 
 It never applies anything. Review the plan, then continue with
 [Rollout](#rollout), starting at stage 0.
@@ -59,11 +59,13 @@ It never applies anything. Review the plan, then continue with
 **Addressing follows your current gateway, one rule for every network:**
 `<lan_prefix>.<VLAN>.0/24`, so the third octet always equals the VLAN.
 `discover.py` reads `lan_prefix` from your existing Default network. With a
-192.168.1.1 gateway that gives the subnets above. Networks that already exist
-on those VLANs are adopted with their current subnet at stage 1 and
-renumbered to this rule at [stage 2](#stage-2-renumber-existing-networks). The
-Default network (VLAN 1) is never renumbered: it's your current LAN, and on a
-192.168.1.x LAN it already fits the rule. Home Assistant and the Caséta bridge
+192.168.1.1 gateway that gives the subnets above. Existing networks are matched
+to the plan **by name first** (Trusted, IoT, Cameras, Guest, Homelab), then by
+VLAN. They're adopted unchanged at stage 1 and moved to the plan's VLAN and
+subnet at [stage 2](#stage-2-move-existing-networks-to-the-plan): for example,
+an existing IoT on VLAN 30 with 192.168.88.0/24 becomes VLAN 20 with
+192.168.20.0/24. The Default network (VLAN 1) and WAN networks are never
+touched; on a 192.168.1.x LAN, Default already fits the rule. Home Assistant and the Caséta bridge
 get .10 and .11 in the IoT subnet. Run `./bin/tf output addresses` to see the
 actual values.
 
@@ -101,8 +103,8 @@ connections opened from the other side still get through.
 
 * **Everything already on the controller is imported first** (stage 0), before
   anything is created. `scripts/discover.py` reads the controller (GET only).
-  * Objects that match this config (same VLAN, SSID name, custom zone name or a
-    `tofu:` policy) are **adopted** into the managed resources instead of being
+  * Objects that match this config (a network with the same name, or else the
+    same VLAN; the same SSID name, custom zone name or a `tofu:` policy) are **adopted** into the managed resources instead of being
     duplicated. Their IDs go into `discovered.auto.tfvars.json` and
     `imports.tf` imports each one at the stage that manages it.
   * Everything else (the Default network, other SSIDs, custom zones and
@@ -252,24 +254,32 @@ To start over, delete `existing_imports.tf` and `existing.generated.tf` first.
 
 ### Stage 1: networks
 
-`mise run stage -- 1`. Expect the new networks to be added. Networks that
-already exist on those VLANs are imported and keep their current subnet, so
-nothing on them changes yet. New networks have nothing on them, so nothing
-drops.
+`mise run stage -- 1`. Existing networks that match the plan are imported
+**unchanged** (same VLAN and subnet), and the missing networks are created.
+New networks have nothing on them, so nothing drops. A new network whose VLAN
+an existing network still uses waits until that one has moved: for example,
+with an existing IoT on VLAN 30, Cameras (VLAN 30) is created at stage 3.
 
-### Stage 2: renumber existing networks
+### Stage 2: move existing networks to the plan
 
-`mise run stage -- 2`. Every network that existed before (adopted at stage 1)
-moves to `<lan_prefix>.<VLAN>.0/24`. If none existed, the plan is empty: apply
-it anyway and move on. Otherwise expect, for each one, an **update in-place**
-of `subnet`, `dhcp_start` and `dhcp_stop`, and nothing else. Stop if it says
-`must be replaced`. The Default network isn't touched.
+`mise run stage -- 2`. Every network adopted at stage 1 moves to the plan's
+VLAN and `<lan_prefix>.<VLAN>.0/24`. If nothing was adopted, the plan is empty:
+apply it anyway and move on. Otherwise expect, for each one, an **update
+in-place** of `vlan_id` (if it changes), `subnet`, `dhcp_start` and
+`dhcp_stop`, and nothing else. Stop if it says `must be replaced`. Default and
+the WAN networks aren't touched, so the console stays reachable on Default
+throughout.
 
-What happens on a renumbered network:
+What happens on a moved network:
 
 * Its gateway address changes and DHCP hands out addresses in the new range.
   Devices pick them up when their lease renews. Reconnect or reboot a device to
   get one right away.
+* If its **VLAN** changes, SSIDs and UniFi switch port profiles follow on
+  their own, because they point at the network, not at its VLAN number.
+  Anything that tags the old VLAN **by number** must be changed by hand: a
+  Proxmox VM or bridge tag, a non-UniFi switch or access point, or a device
+  set to a VLAN ID.
 * Devices with a **static IP** set on the device itself lose connectivity until
   you change them, or switch them to DHCP.
 * Fixed IPs (DHCP reservations) you made in the UniFi app for clients on that
@@ -286,7 +296,8 @@ Do it when a short interruption on those networks is fine, then
 
 ### Stage 3: zones and firewall
 
-`mise run stage -- 3`. Expect 4 custom zones and the `tofu:` policies. Afterwards,
+`mise run stage -- 3`. Expect 4 custom zones and the `tofu:` policies, plus
+any network that had to wait for its VLAN at stage 1 (e.g. Cameras). Afterwards,
 check the zone matrix in *Settings → Security → Zone Matrix*. Make sure Guest
 shows up in the Hotspot zone.
 
@@ -300,10 +311,19 @@ addresses. Then:
 1. Add the Cameras PPSK in the UI: *WiFi → <SSID>-IoT → Private
    Pre-Shared Keys*, using `WIFI_PPSK_CAMERAS` from Bitwarden, on network
    Cameras.
-2. Move devices over a few at a time, starting with Home Assistant (it gets
-   192.168.20.10 from its reservation) and the Caséta bridge (192.168.20.11). Once
-   they're on IoT, reboot each one (or renew its lease) so it picks up the
-   fixed address. `homeassistant.local` keeps working, since mDNS is on.
+2. Move devices over a few at a time. Start with the **Caséta bridge**, then
+   **Home Assistant**, close together. IoT can't open connections to Default,
+   so Home Assistant on IoT can't reach a bridge still on Default. Both end up
+   in IoT, where they reach each other directly (no policy needed).
+   * Caséta bridge (wired, gets 192.168.20.11): set its switch port's native
+     network to IoT in the UniFi app, then power-cycle the bridge.
+   * Home Assistant (gets 192.168.20.10): if it's a Proxmox VM, set its network
+     device's VLAN tag to `20` (*VM → Hardware → Network Device*) and reboot it;
+     on bare metal, set its switch port's native network to IoT.
+   * Once they're on IoT, reboot each one (or renew its lease) so it picks up
+     the fixed address. `homeassistant.local` keeps working, since mDNS is on.
+     Check the Lutron integration in Home Assistant afterwards: if it was set
+     up with the bridge's old IP, update it to 192.168.20.11.
 
 ### Stage 5: HomeBase port
 
@@ -446,9 +466,10 @@ using the same pinned tools through `mise run check`:
   Homelab isolation policies, SSIDs), HAOS on Homelab with Caséta on IoT
   (allow-before-block ordering), keeping the HomeBase switch's other ports,
   fixed IPs from discovered MACs, subnets following your gateway, and an
-  existing network keeping its subnet at stage 1 and being renumbered (with
-  the reservations following) from stage 2.
-* Python unit tests (`tests/test_*.py`): parsing the Drive sign-in, the
+  existing network keeping its VLAN and subnet at stage 1 and moving to the
+  plan's from stage 2 (with the reservations following), and a new network
+  waiting while an existing one still holds its VLAN.
+* Python unit tests (`tests/test_*.py`): parsing the Drive sign-in, matching existing networks by name then VLAN, the
   recovery-key note, and setting the stage.
 
 Run the same checks locally with `mise run check`.

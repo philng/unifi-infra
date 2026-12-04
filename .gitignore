@@ -23,5 +23,6 @@ snapshots/
 # Backed up encrypted to Drive by `mise run site:backup` (runs after apply).
 existing_imports.tf
 existing.generated.tf
+existing.generated.new.tf
 *.auto.tfvars.json
 site.auto.tfvars
