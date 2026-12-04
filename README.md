@@ -184,7 +184,7 @@ so you can rerun it anytime (`-- --dry-run` shows what it would do).
 | `UNIFI_INSECURE` | asks (default `true`, for the console's self-signed cert) |
 | `TF_VAR_wifi_passphrase_trusted` | asks for the **current** `<SSID>` password so devices stay connected, or press Enter to generate one |
 | `TF_VAR_state_passphrase` | generated (encrypts state, **don't lose it**) |
-| `TF_VAR_wifi_passphrase_iot`, `TF_VAR_wifi_passphrase_guest`, `WIFI_PPSK_CAMERAS` | generated, easy to type (`abcde-fghjk-…`, no 0/O/1/l) |
+| `TF_VAR_wifi_passphrase_iot`, `TF_VAR_wifi_passphrase_guest`, `WIFI_PPSK_CAMERAS` | generated: 4 random words from the [EFF word list](https://www.eff.org/dice), e.g. `word-word-word-word` (about 52 bits) |
 | `UNIFI_BACKUP_PASSWORD`, `UNIFI_BACKUP_SALT` | generated (Drive backup encryption, **don't lose them**) |
 | `RCLONE_CONFIG_GDRIVE_*` | `rclone authorize drive` opens a browser for the Google sign-in (scope `drive.file`, which only covers files rclone creates). The token is stored here, so no `rclone.conf` is needed on any machine |
 | `RCLONE_CONFIG_UNIFIBACKUP_*` | crypt remote, with the password and salt run through `rclone obscure` as rclone requires. Its Drive folder isn't a secret: it's `UNIFI_BACKUP_DRIVE_PATH` in `mise.toml` (default `Backups/unifi-infra`) |
@@ -220,6 +220,18 @@ offline ones (`check`, `test`, `lint`) need no secrets.
 ignores that SSID after creation so it can never strip the PPSK key (the
 provider has no PPSK support). Edit `TF_VAR_wifi_passphrase_iot` or
 `WIFI_PPSK_CAMERAS` in Bitwarden, then run `mise run wifi:ppsk`.
+
+**New random-word passwords for IoT, Guest and the Cameras key** (devices on
+them have to be given the new one):
+
+```sh
+mise run secrets:rotate-wifi        # new values in Bitwarden, never printed
+mise run plan && mise run apply     # Guest SSID
+mise run wifi:ppsk                  # IoT password and Cameras key
+```
+
+The main Wi-Fi keeps its password unless you change
+`TF_VAR_wifi_passphrase_trusted` yourself.
 
 ## Rollout
 
