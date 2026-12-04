@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Load BWS_ACCESS_TOKEN / BWS_PROJECT_ID (saved by ./bootstrap.sh) into the
+# environment, then run the given command. Lookup order: already exported >
+# macOS Keychain > Linux Secret Service (secret-tool) > ~/.config/unifi-infra/bws.env (mode 600).
+#   bin/bws-creds get NAME        print one value
+#   bin/bws-creds set NAME VALUE  store one value
+#   bin/bws-creds CMD...          run CMD with both exported
+set -euo pipefail
+file="${XDG_CONFIG_HOME:-$HOME/.config}/unifi-infra/bws.env"
+
+get() {
+  if command -v security >/dev/null 2>&1; then
+    security find-generic-password -s "unifi-infra" -a "$1" -w 2>/dev/null && return 0
+  elif command -v secret-tool >/dev/null 2>&1; then
+    secret-tool lookup service unifi-infra name "$1" 2>/dev/null && return 0
+  fi
+  [ -f "$file" ] && sed -n "s/^$1=//p" "$file" | head -n1
+  return 0
+}
+
+set_() {
+  if command -v security >/dev/null 2>&1; then
+    security add-generic-password -U -s "unifi-infra" -a "$1" -w "$2"
+  elif command -v secret-tool >/dev/null 2>&1; then
+    printf '%s' "$2" | secret-tool store --label="unifi-infra $1" service unifi-infra name "$1"
+  else
+    umask 077; mkdir -p "$(dirname "$file")" && touch "$file"
+    { grep -v "^$1=" "$file" || true; printf '%s=%s\n' "$1" "$2"; } > "$file.tmp" && mv "$file.tmp" "$file" && chmod 600 "$file"
+  fi
+}
+
+case "${1:-}" in
+  get) get "$2"; exit ;;
+  set) set_ "$2" "$3"; exit ;;
+esac
+
+BWS_ACCESS_TOKEN="${BWS_ACCESS_TOKEN:-$(get BWS_ACCESS_TOKEN)}"
+BWS_PROJECT_ID="${BWS_PROJECT_ID:-$(get BWS_PROJECT_ID)}"
+: "${BWS_ACCESS_TOKEN:?no Bitwarden access token: run ./bootstrap.sh}"
+: "${BWS_PROJECT_ID:?no Bitwarden project id: run ./bootstrap.sh}"
+export BWS_ACCESS_TOKEN BWS_PROJECT_ID
+exec "$@"

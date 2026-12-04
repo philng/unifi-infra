@@ -3,7 +3,32 @@
 The home UniFi network (UCG Fiber) as code, using OpenTofu and the community
 [`filipowm/unifi`](https://search.opentofu.org/provider/filipowm/unifi/latest)
 provider (v1.1, which supports Zone-Based Firewall). Secrets come from
-Bitwarden Secrets Manager and are never written to disk or to git.
+Bitwarden Secrets Manager and never go into git or plain files in the repo.
+
+## Quick start
+
+```sh
+git clone https://github.com/philng/unifi-infra && cd unifi-infra
+./bootstrap.sh
+```
+
+Before running it you need two things, created by hand because no CLI can
+make them: a Bitwarden Secrets Manager **project** with a **machine account
+access token** (read & write), and a UniFi **API key** (*Settings → Control
+Plane → Integrations*). `bootstrap.sh` then does the rest, skipping any step
+that's already done, so it's safe to rerun:
+
+1. Installs mise if it's missing, then the pinned tools (`mise install`).
+2. Asks once for the Bitwarden token and project ID, and saves them in the
+   macOS Keychain, the Linux Secret Service, or failing those,
+   `~/.config/unifi-infra/bws.env` (mode 600, outside the repo).
+3. `mise run secrets:setup`: creates the missing secrets and signs in to Drive.
+4. `tofu init`, and checks the encrypted Drive backup remote.
+5. Stage 0: discovery, generates and protects the read-only import config,
+   then shows the import-only plan.
+
+It never applies anything. Review the plan, then `mise run apply` and
+`mise run verify`, and continue with [Rollout](#rollout).
 
 ## What it builds
 
@@ -92,11 +117,7 @@ from the CLI, and the UniFi API key comes from the console.
    (OpenTofu, the `bws` Bitwarden CLI, rclone, tflint, Python), so you only need
    [mise](https://mise.jdx.dev):
    ```sh
-   mise trust && mise install
-   export BWS_ACCESS_TOKEN=...   # the token from step 2 (keep it in your keychain/1Password, not in a file)
-   export BWS_PROJECT_ID=...
-   mise run secrets:setup        # creates every missing secret, see below
-   mise run init
+   ./bootstrap.sh                # or by hand: mise install, then mise run secrets:setup
    ```
 
 `mise run secrets:setup` (`scripts/secrets_setup.py`) is **idempotent**. It
@@ -304,6 +325,8 @@ mismatch.
 | `scripts/secrets_setup.py` | creates missing Bitwarden secrets (`mise run secrets:setup`) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/verify.py` | read-only post-apply check against the controller |
+| `bootstrap.sh` | one-command, resumable setup (see Quick start) |
 | `bin/tf`, `bin/tf-env` | run `tofu` or any command with Bitwarden secrets injected |
+| `bin/bws-creds` | loads the saved Bitwarden token and project ID (keychain or 600 file) |
 | `mise.toml` | pinned tools and tasks |
 | `.github/workflows/ci.yml`, `.tflint.hcl` | CI checks |
