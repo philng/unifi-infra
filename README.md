@@ -98,8 +98,13 @@ policies above stay correct. You don't need to look up the MACs:
 connections opened from the other side still get through.
 
 **mDNS reflector:** `multicast_dns = true` on Trusted and IoT (set
-`homelab_mdns = true` to add Homelab). The console may turn mDNS on for a
-network it creates; the next apply turns it off again where the plan says off.
+`homelab_mdns = true` to add Homelab). The setting is sent when a network is
+created and not managed after that, because some consoles keep mDNS on
+whatever the API sends (Guest and Homelab come up with it on). `mise run verify`
+lists such networks as a `note`, not a failure. To turn mDNS off, or on for a
+network that already exists, do it in the UniFi app: *Settings → Networks*,
+either on the network itself or under *Global Network Settings → Multicast
+DNS*, depending on the console version.
 
 **Guest** is a normal ("corporate") network, because Zone-Based Firewall
 consoles save guest-type networks that way anyway (and changing the type would
@@ -554,7 +559,7 @@ controller accepts a change or that devices behave as expected afterwards.
 That's what the live loop is for. `plan` shows exactly what would change,
 `apply` takes a snapshot first, and `verify` (`scripts/verify.py`, read-only)
 confirms on the real controller that each network has the right VLAN, subnet
-and mDNS setting, each zone has its network, every `tofu:` policy is present
+and mDNS on where planned, each zone has its network, every `tofu:` policy is present
 and enabled, each SSID is on the right network, the reservations have the
 right fixed IPs, and the HomeBase port is on Cameras. It exits non-zero on any
 mismatch.
