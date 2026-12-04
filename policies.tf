@@ -18,6 +18,7 @@
 #   6. Guest: internet only
 #   7. Homelab cannot initiate to home zones; Trusted and Mgmt can reach Homelab
 #   8. HAOS -> Lutron Caseta bridge: allow (only when they are in different zones)
+#   9. IoT, Cameras, Guest -> AdGuard on Homelab, DNS (53) only (when AdGuard is set)
 # ---------------------------------------------------------------------------
 locals {
   home_zones = ["internal", "trusted", "iot", "cameras", "homelab"]
@@ -91,7 +92,17 @@ locals {
     } if try(p.replies, false)
   }
 
-  policies = merge(local.base_policies, local.reply_policies, local.lutron_policies)
+  # 9. Every network may use AdGuard (on Homelab) for DNS, and nothing else there.
+  #    Trusted and Mgmt can already reach Homelab.
+  adguard_policies = !local.adguard_on ? {} : {
+    for src in ["iot", "cameras", "hotspot"] : "${src}-to-adguard-dns" => {
+      action   = "ALLOW", src = src, dst = "homelab"
+      dst_ips  = [local.adguard_ip]
+      protocol = "tcp_udp", dst_port = 53
+    }
+  }
+
+  policies = merge(local.base_policies, local.reply_policies, local.lutron_policies, local.adguard_policies)
 
   # Order inside each zone pair: specific allows run before blocks.
   policy_pairs = {

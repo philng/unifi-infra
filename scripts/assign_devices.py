@@ -43,7 +43,7 @@ RULES = [
     ("Trusted", r"iphone|ipad|macbook|imac|pixel|galaxy|android|laptop|thinkpad|surface"),
     ("Cameras", r"camera|\bcam\b|doorbell|eufy|homebase|arlo|wyze|reolink|hikvision|dahua|amcrest|blink|\bring\b"),
     ("Homelab", r"proxmox|\bpve|truenas|\bnas\b|synology|qnap|server|docker|k3s|k8s|raspberry|\bpi\b|ubuntu|debian"
-                r"|unraid|homelab|\bvm\b"),
+                r"|unraid|homelab|\bvm\b|adguard|pi-?hole"),
     ("IoT", r"lutron|caseta|\bhue\b|signify|philips|tp-?link|kasa|tapo|shelly|espressif|tuya|sonos|roku|chromecast"
             r"|google home|\bnest\b|echo|amazon|ecobee|lifx|wemo|belkin|myq|chamberlain|tv\b|television|vizio|samsung tv"
             r"|lg ?electronics|printer|epson|brother|canon|homeassistant|home assistant|smartthings|switchbot|meross"

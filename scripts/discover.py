@@ -71,6 +71,7 @@ def main():
     ap.add_argument("--homelab-vlan", type=int, default=50)
     ap.add_argument("--haos-match", default=r"^homeassistant", help="regex on client hostname/name")
     ap.add_argument("--lutron-match", default=r"lutron|caseta", help="regex on client hostname/name")
+    ap.add_argument("--adguard-match", default=r"adguard", help="regex on client hostname/name")
     ap.add_argument("--out-dir", default=os.path.join(os.path.dirname(__file__), ".."))
     a = ap.parse_args()
 
@@ -191,7 +192,7 @@ def main():
 
     summary.append("RESERVATION CLIENTS")
     client_macs = {}
-    for role, pattern in (("haos", a.haos_match), ("lutron", a.lutron_match)):
+    for role, pattern in (("haos", a.haos_match), ("lutron", a.lutron_match), ("adguard", a.adguard_match)):
         rx = re.compile(pattern, re.I)
         hits = [c for c in clients if rx.search(c.get("hostname") or "") or rx.search(c.get("name") or "")]
         for c in hits:

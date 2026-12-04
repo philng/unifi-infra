@@ -144,9 +144,25 @@ variable "lutron_bridge" {
   default = {}
 }
 
+variable "adguard" {
+  description = <<-EOT
+    AdGuard Home (or another DNS server) on Homelab. Once its mac is known (set
+    here, or found by discover from a hostname containing "adguard"), it gets a
+    fixed IP (default host .53 of the Homelab subnet), every network's DHCP
+    hands it out as the DNS server, and IoT, Cameras and Guest may reach it on
+    port 53 only. Set dhcp_dns = false to keep the gateway as DNS.
+  EOT
+  type = object({
+    mac      = optional(string)
+    ip       = optional(string)
+    dhcp_dns = optional(bool, true)
+  })
+  default = {}
+}
+
 variable "client_macs" {
   description = <<-EOT
-    MACs of clients that get a fixed IP, keyed haos / lutron. Written by
+    MACs of clients that get a fixed IP, keyed haos / lutron / adguard. Written by
     scripts/discover.py to clients.auto.tfvars.json by matching the hostnames
     the controller already sees, so you don't have to look them up. A mac set
     in var.haos / var.lutron_bridge wins.

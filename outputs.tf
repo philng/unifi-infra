@@ -7,6 +7,7 @@ output "addresses" {
     subnets = local.network_subnets
     haos    = local.haos_ip
     lutron  = local.lutron_ip
+    adguard = local.adguard_ip
   }
 }
 

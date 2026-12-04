@@ -67,8 +67,14 @@ locals {
   }
 
   # Fixed addresses pinned by DHCP reservations (clients.tf).
-  haos_ip   = coalesce(var.haos.ip, cidrhost(local.network_subnets[var.haos.zone], 10))
-  lutron_ip = coalesce(var.lutron_bridge.ip, cidrhost(local.network_subnets[var.lutron_bridge.zone], 11))
+  haos_ip    = coalesce(var.haos.ip, cidrhost(local.network_subnets[var.haos.zone], 10))
+  lutron_ip  = coalesce(var.lutron_bridge.ip, cidrhost(local.network_subnets[var.lutron_bridge.zone], 11))
+  adguard_ip = coalesce(var.adguard.ip, cidrhost(local.network_subnets["homelab"], 53))
+
+  # AdGuard is active from stage 4 (with the reservations) once its MAC is known.
+  adguard_on = var.stage >= 4 && local.adguard_mac != null
+  # null leaves each network's DNS setting alone.
+  dhcp_dns = local.adguard_on && var.adguard.dhcp_dns ? [local.adguard_ip] : null
 }
 
 resource "unifi_network" "this" {
@@ -84,6 +90,7 @@ resource "unifi_network" "this" {
   dhcp_start   = cidrhost(each.value.subnet, 6)
   dhcp_stop    = cidrhost(each.value.subnet, 254)
   dhcp_lease   = 86400
+  dhcp_dns     = local.dhcp_dns
 
   multicast_dns = each.value.mdns
   igmp_snooping = true
