@@ -32,6 +32,19 @@ sys.path.insert(0, os.path.dirname(__file__))
 from unifi_api import Client  # noqa: E402
 
 
+PROXMOX_OUI = "bc:24:11:"  # MAC prefix Proxmox gives new VM and container NICs
+
+
+def vm_hosts(clients):
+    """MACs of wired clients that share a switch port with Proxmox guests: the Proxmox host(s).
+    The host stays on Default (its port carries every guest VLAN); guests move by VLAN tag."""
+    ports = {(c.get("sw_mac"), c.get("sw_port")) for c in clients
+             if c.get("is_wired") and c.get("mac", "").lower().startswith(PROXMOX_OUI)}
+    return {c.get("mac", "").lower() for c in clients
+            if c.get("is_wired") and (c.get("sw_mac"), c.get("sw_port")) in ports
+            and not c.get("mac", "").lower().startswith(PROXMOX_OUI)}
+
+
 def network_for(ip, networks):
     """The (name, id) of the LAN network whose subnet contains ip."""
     for n in networks:

@@ -56,6 +56,30 @@ class Plan(unittest.TestCase):
         # Without a default, unassigned guests are left alone.
         self.assertEqual(pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): True})[0], [])
 
+    def test_container_fixed_ip_follows_it(self):
+        gws = {"Homelab": "192.168.50.1/24", "IoT": "192.168.20.1/24", "Default": "192.168.1.1/24"}
+        static = "name=eth0,bridge=vmbr0,hwaddr=AA:BB:CC:00:00:53,ip=192.168.1.53/24,gw=192.168.1.1,type=veth"
+        targets = {"aa:bb:cc:00:00:53": "Homelab"}
+        # Reserved: gets the reserved address and the new gateway, along with the tag.
+        ch, _, _ = pt.plan([guest("adguard", static, kind="lxc")], targets, VLANS, {("pve", "vmbr0"): True},
+                           gateways=gws, reserved={"aa:bb:cc:00:00:53": "192.168.50.53"})
+        v = ch[0]["value"]
+        self.assertIn("ip=192.168.50.53/24", v)
+        self.assertIn("gw=192.168.50.1", v)
+        self.assertIn("tag=50", v)
+        self.assertIn("fixed IP", ch[0]["why"])
+        # Already tagged but still on the old address: still fixed.
+        tagged = static + ",tag=50"
+        ch, _, _ = pt.plan([guest("adguard", tagged, kind="lxc")], targets, VLANS, {("pve", "vmbr0"): True},
+                           gateways=gws, reserved={})
+        self.assertIn("ip=dhcp", ch[0]["value"])
+        self.assertNotIn("gw=", ch[0]["value"])
+        # Right address already: nothing to do. DHCP: nothing to do.
+        ok = tagged.replace("192.168.1.53", "192.168.50.53").replace("gw=192.168.1.1", "gw=192.168.50.1")
+        self.assertEqual(pt.plan([guest("a", ok, kind="lxc")], targets, VLANS, {("pve", "vmbr0"): True},
+                                 gateways=gws, reserved={"aa:bb:cc:00:00:53": "192.168.50.53"})[0], [])
+        self.assertIsNone(pt.lxc_ip_fix(LXC, "192.168.50.1/24"))
+
 
 class Bridge(unittest.TestCase):
     def test_update_body(self):

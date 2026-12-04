@@ -16,8 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from unifi_api import Client  # noqa: E402  (shared read-only HTTP client)
-
-PROXMOX_OUI = "bc:24:11:"  # MAC prefix Proxmox gives new VM and container NICs
+from move_ports import PROXMOX_OUI, vm_hosts  # noqa: E402
 
 
 def main():
@@ -69,33 +68,50 @@ def main():
             # With private pre-shared keys on, each key picks the network, so the
             # SSID's own network setting no longer decides where devices land.
             got = id_to_name.get(w.get("networkconf_id"))
-            check(bool(w) and (got == net or net in ppsk),
-                  f"SSID {ssid} -> {net} (got {'missing' if not w else got}{', keys: ' + ', '.join(sorted(x for x in ppsk if x)) if ppsk else ''})")
+            keys = ", ".join(sorted(x for x in ppsk if x))
+            if not w:
+                check(False, f"SSID {ssid} -> {net} (SSID missing)")
+            elif got == net:
+                check(True, f"SSID {ssid} -> {net}" + (f" (keys: {keys})" if keys else ""))
+            else:
+                check(net in ppsk, f"SSID {ssid} -> {net} " + (
+                    f"(by its {net} key; keys: {keys})" if net in ppsk else f"(got {got}; keys: {keys or 'none'})"))
             if w and ssid.endswith("-IoT") and "Cameras" in by_name:
                 check("Cameras" in ppsk, f"SSID {ssid} has a Cameras key (if not: mise run wifi:ppsk)")
 
+    sta = c.get(v1 + "/stat/sta")
+    clients = {cl.get("mac", "").lower(): cl for cl in sta}
     if exp.get("reservations"):
         users = {u.get("mac", "").lower(): u for u in c.get(v1 + "/rest/user")}
         for mac, ip in exp["reservations"].items():
             u = users.get(mac, {})
             check(u.get("use_fixedip") and u.get("fixed_ip") == ip, f"reservation {mac} -> {ip} (got {u.get('fixed_ip')})")
+            cl = clients.get(mac)
+            if cl and cl.get("ip") and cl.get("ip") != ip:
+                name = cl.get("name") or cl.get("hostname") or mac
+                check(False, f"{name} is using {cl.get('ip')}, not its reserved {ip} (a fixed IP set on the device "
+                             "itself, or an old lease: reboot it; for a Proxmox container, mise run proxmox:tags)")
 
+    hosts = vm_hosts(sta)
     if exp.get("device_assignments"):
-        clients = {cl.get("mac", "").lower(): cl for cl in c.get(v1 + "/stat/sta")}
         for mac, net in sorted(exp["device_assignments"].items()):
             cl = clients.get(mac)
             if not cl:
                 continue  # not connected right now
             got = id_to_name.get(cl.get("network_id")) or cl.get("network")
             name = cl.get("name") or cl.get("hostname") or mac
-            if cl.get("is_wired"):
-                check(got == net, f"device {name} on {net} (got {got}; mise run devices:assign moves its port)")
+            if mac in hosts and net != "Default":
+                check(got == net, f"device {name} on {net} (got {got}; it's the Proxmox host, which stays on "
+                                  "Default: choose d for it in mise run devices:assign -- --all)")
+            elif cl.get("is_wired"):
+                fix = "mise run proxmox:tags" if mac.startswith(PROXMOX_OUI) else "mise run devices:assign moves its port"
+                check(got == net, f"device {name} on {net} (got {got}; {fix})")
             elif got != net:
                 notes.append(f"device {name} is on {got}, assigned {net}: rejoin it with the matching Wi-Fi or key")
 
     # Proxmox guests (Proxmox's own MAC prefix) left on Default sit next to the UniFi gear.
     assigned = exp.get("device_assignments") or {}
-    for cl in c.get(v1 + "/stat/sta") if "Homelab" in by_name else []:
+    for cl in sta if "Homelab" in by_name else []:
         mac = cl.get("mac", "").lower()
         net = id_to_name.get(cl.get("network_id")) or cl.get("network")
         if mac.startswith(PROXMOX_OUI) and net == "Default" and assigned.get(mac) != "Default":

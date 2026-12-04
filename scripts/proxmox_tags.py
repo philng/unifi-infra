@@ -29,6 +29,7 @@ secrets:proxmox) and PROXMOX_INSECURE=true for the self-signed certificate.
 Safe to rerun: guests already on the right tag are skipped.
 """
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -109,19 +110,46 @@ def nic_field(value, key):
     return m.group(1) if m else None
 
 
-def with_tag(value, tag):
-    """The NIC config string with tag set (tag=None removes it)."""
-    parts = [p for p in value.split(",") if not p.startswith("tag=")]
-    if tag is not None:
-        parts.append(f"tag={tag}")
+def with_fields(value, **fields):
+    """The NIC config string with these fields set (None removes a field)."""
+    parts = [p for p in value.split(",") if p.split("=", 1)[0] not in fields]
+    parts += [f"{k}={v}" for k, v in fields.items() if v is not None]
     return ",".join(parts)
 
 
-def plan(guests, targets, vlans, bridges, default=None):
+def with_tag(value, tag):
+    """The NIC config string with tag set (tag=None removes it)."""
+    return with_fields(value, tag=tag)
+
+
+def lxc_ip_fix(value, gateway, reserved_ip=None):
+    """A container's fixed IP doesn't follow it to a new VLAN. Returns the ip/gw fields it
+    should have on the network whose gateway is `gateway` (e.g. 192.168.50.1/24), or None
+    if it's fine: DHCP, already right, or no gateway known."""
+    cur = nic_field(value, "ip")
+    if not gateway or not cur or cur in ("dhcp", "manual"):
+        return None
+    gw = ipaddress.ip_interface(gateway)
+    if reserved_ip:
+        want = {"ip": f"{reserved_ip}/{gw.network.prefixlen}", "gw": str(gw.ip)}
+    else:
+        try:
+            inside = ipaddress.ip_interface(cur).ip in gw.network
+        except ValueError:
+            inside = False
+        want = {"ip": cur, "gw": nic_field(value, "gw")} if inside else {"ip": "dhcp", "gw": None}
+    have = {"ip": cur, "gw": nic_field(value, "gw")}
+    return None if want == have else want
+
+
+def plan(guests, targets, vlans, bridges, default=None, gateways=None, reserved=None):
     """guests: [{node, kind, vmid, name, status, nics: {netN: str}}]; targets: MAC -> network name;
     vlans: network name -> VLAN id (None = untagged); bridges: (node, name) -> vlan_aware;
-    default: network for untagged NICs that have no target (None = leave them alone).
+    default: network for untagged NICs that have no target (None = leave them alone);
+    gateways: network name -> gateway with prefix (e.g. 192.168.50.1/24); reserved: MAC -> IP.
+    Containers with a fixed IP get the reserved IP, or DHCP if theirs isn't on the network.
     Returns (nic_changes, bridges_to_enable, notes)."""
+    gateways, reserved = gateways or {}, reserved or {}
     changes, enable, notes = [], set(), []
     for g in guests:
         for key, value in sorted(g["nics"].items()):
@@ -137,13 +165,17 @@ def plan(guests, targets, vlans, bridges, default=None):
                 notes.append(f"{g['name']} {key}: network {net} not found on the controller, skipped")
                 continue
             want = vlans[net]
-            if have == want:
+            ip_fix = lxc_ip_fix(value, gateways.get(net), reserved.get(mac)) if g["kind"] == "lxc" else None
+            if have == want and not ip_fix:
                 notes.append(f"{g['name']} {key}: already on {net}")
                 continue
             bridge = nic_field(value, "bridge") or "vmbr0"
             if want is not None and not bridges.get((g["node"], bridge), False):
                 enable.add((g["node"], bridge))
-            changes.append({"guest": g, "key": key, "value": with_tag(value, want), "net": net, "tag": want,
+            new = with_fields(value, tag=want, **(ip_fix or {}))
+            if ip_fix:
+                why += f" (fixed IP {nic_field(value, 'ip')} -> {ip_fix['ip']})"
+            changes.append({"guest": g, "key": key, "value": new, "net": net, "tag": want,
                             "bridge": bridge, "why": why})
     return changes, sorted(enable), notes
 
@@ -198,12 +230,15 @@ def main():
 
     c = Client()
     networks = c.get(c.v1 + "/rest/networkconf")
-    vlans = {}
+    vlans, gateways = {}, {}
     for n in networks:
         if n.get("purpose") in ("wan", "vpn-client", "remote-user-vpn", "site-vpn"):
             continue
         vlan = n.get("vlan") if n.get("vlan_enabled") else None
         vlans[n.get("name")] = int(vlan) if vlan not in (None, "") else None
+        if n.get("ip_subnet"):
+            gateways[n.get("name")] = n["ip_subnet"]
+    reserved = {m.lower(): ip for m, ip in (exp.get("reservations") or {}).items()}
     targets = {}
     for mac, ip in (exp.get("reservations") or {}).items():
         name, _ = move_ports.network_for(ip, networks)
@@ -214,7 +249,7 @@ def main():
     px = Proxmox()
     guests, bridges = collect(px)
     default = None if a.default_network.lower() == "none" else a.default_network
-    changes, enable, notes = plan(guests, targets, vlans, bridges, default)
+    changes, enable, notes = plan(guests, targets, vlans, bridges, default, gateways, reserved)
     for n in notes:
         print(f"  skip  {n}")
     for node, bridge in enable:
