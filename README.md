@@ -29,9 +29,16 @@ IoT (WPA2, plus a Cameras PPSK you add in the UI), `MyRouterFast-Guest` → Gues
 6. Guest → every home zone: block (internet only)
 7. Homelab → every home zone: block new connections. Homelab → internet: allow.
    Trusted and Mgmt → Homelab: allow, with return traffic
-8. HAOS → Lutron Caséta bridge TCP 8081 (LEAP) and 8083 (pairing): allow, once
-   `lutron_bridge.ip` is set. Skipped when both are in the same zone, because
+8. HAOS → Lutron Caséta bridge TCP 8081 (LEAP) and 8083 (pairing): allow.
+   Skipped when both are in the same zone (the default, both on IoT), because
    traffic inside a zone is already allowed.
+
+**Fixed IPs:** Home Assistant (10.0.20.10) and the Caséta bridge (10.0.20.11)
+get DHCP reservations keyed by MAC, so their addresses never change and the
+policies above stay correct. You don't need to look up the MACs:
+`discover.py` finds both clients by hostname (`homeassistant…`, `lutron…`/
+`caseta…`) and writes them to `clients.auto.tfvars.json`. If it can't find one
+(or finds several), it says so; then set `mac` in `terraform.tfvars`.
 
 "Block new connections" matches only `NEW`/`INVALID` states, so replies to
 connections opened from the other side still get through.
@@ -111,7 +118,7 @@ less discovery/summary.txt                       # inventory with IDs (gitignore
 python3 scripts/protect_generated.py existing.generated.tf
 ./bin/tf plan     # expect: N to import, 0 to add, 0 to change, 0 to destroy
 ./bin/tf apply
-git add existing_imports.tf existing.generated.tf discovered.auto.tfvars.json switch_ports.auto.tfvars.json
+git add existing_imports.tf existing.generated.tf discovered.auto.tfvars.json clients.auto.tfvars.json switch_ports.auto.tfvars.json
 ```
 
 The first `plan -generate-config-out` may print errors about the generated
@@ -132,8 +139,8 @@ shows up in the Hotspot zone.
 
 ### Stage 3: SSIDs and DHCP reservations
 
-Set `haos.mac` (and `lutron_bridge.ip`/`mac` once known), then set
-`stage = 3`. If `MyRouterFast` already exists it is adopted. The plan will show
+Check that `clients.auto.tfvars.json` has MACs for `haos` and `lutron`
+(from discover), then set `stage = 3`. If `MyRouterFast` already exists it is adopted. The plan will show
 it moving to the Trusted network, so its clients reconnect and get 10.0.10.x
 addresses. Then:
 
@@ -141,7 +148,9 @@ addresses. Then:
    Pre-Shared Keys*, using `WIFI_PPSK_CAMERAS` from Bitwarden, on network
    Cameras.
 2. Move devices over a few at a time, starting with Home Assistant (it gets
-   10.0.20.10 from its reservation).
+   10.0.20.10 from its reservation) and the Caséta bridge (10.0.20.11). Once
+   they're on IoT, reboot each one (or renew its lease) so it picks up the
+   fixed address. `homeassistant.local` keeps working, since mDNS is on.
 
 ### Stage 4: HomeBase port
 

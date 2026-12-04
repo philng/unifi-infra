@@ -56,7 +56,7 @@ run "plan_network_plan" {
   }
   assert {
     condition     = length([for k, _ in unifi_firewall_zone_policy.this : k if startswith(k, "haos-to-lutron")]) == 0
-    error_message = "No Lutron policy until the bridge IP is set"
+    error_message = "HAOS and the bridge both on IoT need no policy"
   }
   assert {
     condition     = length(unifi_device.homebase_switch) == 0
@@ -98,3 +98,20 @@ run "plan_haos_in_homelab_lutron_in_iot" {
   }
 }
 
+
+run "reservations_from_discovered_macs" {
+  command = plan
+
+  variables {
+    client_macs = { haos = "aa:bb:cc:00:00:10", lutron = "AA:BB:CC:00:00:11" }
+  }
+
+  assert {
+    condition     = unifi_user.reservation["haos"].fixed_ip == "10.0.20.10" && unifi_user.reservation["lutron"].fixed_ip == "10.0.20.11"
+    error_message = "HAOS and Lutron bridge must get fixed IPs"
+  }
+  assert {
+    condition     = unifi_user.reservation["lutron"].mac == "aa:bb:cc:00:00:11"
+    error_message = "MAC should be normalised to lower case"
+  }
+}

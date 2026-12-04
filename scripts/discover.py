@@ -6,6 +6,8 @@
                                 imports.tf adopts them instead of duplicating.
   existing_imports.tf           import blocks for everything else, imported
                                 read-only as unifi_<type>.existing_<name>.
+  clients.auto.tfvars.json      MACs of Home Assistant and the Lutron bridge,
+                                found by hostname, for their DHCP reservations.
   switch_ports.auto.tfvars.json existing port overrides on the HomeBase switch
                                 (only with --homebase-switch-mac).
   discovery/summary.txt         human-readable inventory (gitignored).
@@ -57,6 +59,8 @@ def main():
     ap.add_argument("--homebase-switch-mac", help="MAC of the switch the HomeBase plugs into")
     ap.add_argument("--ssid-base", default="MyRouterFast")
     ap.add_argument("--homelab-vlan", type=int, default=50)
+    ap.add_argument("--haos-match", default=r"^homeassistant", help="regex on client hostname/name")
+    ap.add_argument("--lutron-match", default=r"lutron|caseta", help="regex on client hostname/name")
     ap.add_argument("--out-dir", default=os.path.join(os.path.dirname(__file__), ".."))
     a = ap.parse_args()
 
@@ -74,6 +78,7 @@ def main():
     networks = get(base, key, v1 + "/rest/networkconf", insecure)
     wlans = get(base, key, v1 + "/rest/wlanconf", insecure)
     devices = get(base, key, v1 + "/stat/device", insecure)
+    clients = get(base, key, v1 + "/rest/user", insecure)  # known clients, online or not
     try:
         zones = get(base, key, v2 + "/firewall/zone", insecure)
         policies = get(base, key, v2 + "/firewall-policies", insecure)
@@ -160,6 +165,20 @@ def main():
     if a.homebase_switch_mac and switch_ports is None:
         sys.exit(f"No device with MAC {a.homebase_switch_mac} found.")
 
+    summary.append("RESERVATION CLIENTS")
+    client_macs = {}
+    for role, pattern in (("haos", a.haos_match), ("lutron", a.lutron_match)):
+        rx = re.compile(pattern, re.I)
+        hits = [c for c in clients if rx.search(c.get("hostname") or "") or rx.search(c.get("name") or "")]
+        for c in hits:
+            summary.append(f"  {role:7} mac={c.get('mac')} hostname={c.get('hostname')!r} name={c.get('name')!r} last_ip={c.get('last_ip')} fixed_ip={c.get('fixed_ip')}")
+        if len(hits) == 1:
+            client_macs[role] = hits[0]["mac"].lower()
+        elif hits:
+            print(f"warning: {len(hits)} clients match {role} ({pattern}); set its mac in terraform.tfvars", file=sys.stderr)
+        else:
+            print(f"warning: no client matches {role} ({pattern}); set its mac in terraform.tfvars", file=sys.stderr)
+
     out = os.path.abspath(a.out_dir)
     os.makedirs(os.path.join(out, "discovery"), exist_ok=True)
     with open(os.path.join(out, "discovered.auto.tfvars.json"), "w") as f:
@@ -170,6 +189,9 @@ def main():
         f.write("# config does not manage, imported read-only (see existing.generated.tf).\n")
         for rtype, name, oid, label in existing:
             f.write(f"\n# {label}\nimport {{\n  to = {rtype}.existing_{name}\n  id = \"{oid}\"\n}}\n")
+    with open(os.path.join(out, "clients.auto.tfvars.json"), "w") as f:
+        json.dump({"client_macs": client_macs}, f, indent=2)
+        f.write("\n")
     if switch_ports is not None:
         with open(os.path.join(out, "switch_ports.auto.tfvars.json"), "w") as f:
             json.dump({"existing_port_overrides": switch_ports}, f, indent=2)
@@ -179,6 +201,7 @@ def main():
 
     print("\n".join(summary))
     print(f"\nAdopted into managed config: {json.dumps(discovered)}")
+    print(f"Reservation MACs: {json.dumps(client_macs)}")
     print(f"Imported read-only: {len(existing)} objects -> existing_imports.tf")
 
 
