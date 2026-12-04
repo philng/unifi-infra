@@ -60,12 +60,16 @@ def main():
     if exp.get("wlans"):
         wl = {w.get("name"): w for w in c.get(v1 + "/rest/wlanconf")}
         for ssid, net in exp["wlans"].items():
-            w = wl.get(ssid)
-            check(w is not None and id_to_name.get(w.get("networkconf_id")) == net, f"SSID {ssid} -> {net}")
-            if w is not None and ssid.endswith("-IoT") and "Cameras" in by_name:
-                ppsk = {id_to_name.get(k.get("networkconf_id")) for k in w.get("private_preshared_keys") or []}
-                check(bool(w.get("private_preshared_keys_enabled")) and "Cameras" in ppsk,
-                      f"SSID {ssid} has a Cameras key (if not: mise run wifi:ppsk)")
+            w = wl.get(ssid) or {}
+            ppsk = ({id_to_name.get(k.get("networkconf_id")) for k in w.get("private_preshared_keys") or []}
+                    if w.get("private_preshared_keys_enabled") else set())
+            # With private pre-shared keys on, each key picks the network, so the
+            # SSID's own network setting no longer decides where devices land.
+            got = id_to_name.get(w.get("networkconf_id"))
+            check(bool(w) and (got == net or net in ppsk),
+                  f"SSID {ssid} -> {net} (got {'missing' if not w else got}{', keys: ' + ', '.join(sorted(x for x in ppsk if x)) if ppsk else ''})")
+            if w and ssid.endswith("-IoT") and "Cameras" in by_name:
+                check("Cameras" in ppsk, f"SSID {ssid} has a Cameras key (if not: mise run wifi:ppsk)")
 
     if exp.get("reservations"):
         users = {u.get("mac", "").lower(): u for u in c.get(v1 + "/rest/user")}
