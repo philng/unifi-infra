@@ -20,3 +20,32 @@ output "lutron_policy_note" {
     "HAOS -> Lutron allowed on TCP ${join(", ", [for p in var.lutron_bridge.ports : tostring(p)])}."
   )
 }
+
+# What the controller should look like after `apply` at the current stage.
+# scripts/verify.py compares this against the live controller (read-only).
+output "expected" {
+  value = {
+    stage = var.stage
+    networks = var.stage < 1 ? {} : {
+      for k, n in local.networks : n.name => {
+        vlan   = n.vlan_id
+        subnet = "${cidrhost(n.subnet, 1)}/${split("/", n.subnet)[1]}"
+        mdns   = n.mdns
+      }
+    }
+    zones = var.stage < 2 ? {} : {
+      for k, z in local.custom_zones : z => [local.networks[k].name]
+    }
+    policies = var.stage < 2 ? [] : sort([for k, _ in local.policies : "tofu: ${k}"])
+    wlans = var.stage < 3 ? {} : merge(
+      { for k, w in local.wlans : w.name => local.networks[w.network].name },
+      { "${var.ssid_base}-IoT" = local.networks["iot"].name },
+    )
+    reservations = var.stage < 3 ? {} : { for k, r in local.reservations : lower(r.mac) => r.ip }
+    homebase_port = !local.manage_homebase_port ? null : {
+      switch_mac = lower(var.homebase_port.switch_mac)
+      port       = var.homebase_port.port_number
+      network    = local.networks["cameras"].name
+    }
+  }
+}

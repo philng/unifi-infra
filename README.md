@@ -98,34 +98,46 @@ connections opened from the other side still get through.
    | `TF_VAR_wifi_passphrase_guest` | `MyRouterFast-Guest` password |
    | `WIFI_PPSK_CAMERAS` | Cameras key for `MyRouterFast-IoT`. Kept here for safekeeping, entered in the UI by hand |
 
-3. **Workstation:** install `tofu` (1.8 or later), [`bws`](https://bitwarden.com/help/secrets-manager-cli/)
-   and `python3`. Then:
+3. **Workstation:** all tooling is pinned in `mise.toml` (OpenTofu, the `bws`
+   Bitwarden CLI, tflint, Python), so you only need [mise](https://mise.jdx.dev):
    ```sh
+   mise trust && mise install
    export BWS_ACCESS_TOKEN=...   # machine account token (keep it in your keychain/1Password, not in a file)
    export BWS_PROJECT_ID=...
-   ./bin/tf init
+   mise run init
    ```
+   `mise tasks` lists everything. The live tasks (`discover`, `plan`,
+   `snapshot`, `apply`, `verify`) inject secrets with `bws run`. The offline
+   ones (`check`, `test`, `lint`) need no secrets.
 
 **Changing a Wi-Fi password:** edit the secret in Bitwarden, then run
-`./bin/tf plan` and `./bin/tf apply`. The exception is `MyRouterFast-IoT`.
+`mise run plan` and `mise run apply`. The exception is `MyRouterFast-IoT`.
 Change its password in the UniFi UI, because tofu ignores that SSID after
 creation so it can never strip the PPSK key (the provider has no PPSK support).
 
 ## Rollout
 
-Run `./bin/tf plan` first every time and read it. **Stop if a plan shows
-`destroy`, `must be replaced`, or any change to an `existing_*` resource.**
-Nothing here applies itself.
+Each stage follows the same loop:
+
+```sh
+mise run plan      # saves tfplan. Read it!
+mise run apply     # snapshots the controller first, then applies exactly that plan
+mise run verify    # read-only check that the controller now matches the config
+```
+
+**Stop if a plan shows `destroy`, `must be replaced`, or any change to an
+`existing_*` resource.** Nothing here applies itself.
 
 ### Stage 0: import existing config (no changes to the network)
 
 ```sh
-./bin/tf-env python3 scripts/discover.py --homebase-switch-mac <switch-mac>   # MAC optional
-less discovery/summary.txt                       # inventory with IDs (gitignored)
+mise run snapshot                                 # backup before anything else
+mise run discover -- --homebase-switch-mac <switch-mac>   # MAC optional
+less discovery/summary.txt                        # inventory with IDs (gitignored)
 ./bin/tf plan -generate-config-out=existing.generated.tf
 python3 scripts/protect_generated.py existing.generated.tf
-./bin/tf plan     # expect: N to import, 0 to add, 0 to change, 0 to destroy
-./bin/tf apply
+mise run plan     # expect: N to import, 0 to add, 0 to change, 0 to destroy
+mise run apply
 git add existing_imports.tf existing.generated.tf discovered.auto.tfvars.json clients.auto.tfvars.json switch_ports.auto.tfvars.json
 ```
 
@@ -173,14 +185,60 @@ switch or UCG Fiber port, with no unmanaged switch in between.
 Leave the Proxmox host's switch port on the default *Allow All* profile (trunk).
 Make `vmbr0` VLAN-aware and give guests VLAN tag `50`.
 
-## Testing
+## Snapshots and restore
 
-`tofu test` runs offline against a mocked provider and checks the plan for
-each stage (no controller or secrets needed):
+`mise run apply` always runs `scripts/snapshot.py` first. If the snapshot
+fails, the apply doesn't run. Each snapshot goes in
+`snapshots/<UTC timestamp>/` (gitignored, because it contains Wi-Fi
+passwords) and holds:
+
+* `controller.unf`: a full UniFi Network backup made through the controller
+  API. If your API key isn't allowed to make backups, the script stops and
+  tells you to download one from the UniFi app into that folder, then rerun
+  with `mise run snapshot -- --allow-no-unf`.
+* JSON dumps of networks, WLANs, firewall zones and policies, port profiles,
+  device port overrides, DHCP reservations and site settings. These are handy
+  for diffing before and after (`diff -r snapshots/A snapshots/B`).
+
+**To restore:** in the UniFi app, go to *Settings → Control Plane → Backups*
+(on older versions, *Settings → System → Backups*). Choose *Restore*, then
+upload `controller.unf`. The console restarts the Network application with the
+old config. Then bring OpenTofu's state back in line:
 
 ```sh
-tofu init -backend=false && tofu test
+./bin/tf apply -refresh-only    # accept what's on the controller now
+mise run plan                   # shows what tofu would re-apply. Lower `stage` if you don't want that
 ```
+
+Keep snapshot folders somewhere safe, such as an encrypted disk or a Bitwarden
+attachment. Delete old ones when you no longer need them.
+
+## Testing
+
+**What runs on every PR (GitHub Actions, `.github/workflows/ci.yml`)**,
+using the same pinned tools through `mise run check`:
+
+* `tofu fmt -check`: formatting
+* `tflint`: lint, with the Terraform recommended ruleset
+* `tofu validate`: syntax and types
+* `tofu test`: offline plan tests against a mocked UniFi provider. They cover
+  stage 0 creating nothing, the full network plan (VLANs, subnets, mDNS,
+  Homelab isolation policies, SSIDs), HAOS on Homelab with Caséta on IoT
+  (allow-before-block ordering), keeping the HomeBase switch's other ports,
+  fixed IPs from discovered MACs, and subnets following your gateway or an
+  existing network.
+
+Run the same checks locally with `mise run check`.
+
+**What CI can't cover:** CI can't reach your controller. It can't prove the
+controller accepts a change or that devices behave as expected afterwards.
+That's what the live loop is for. `plan` shows exactly what would change,
+`apply` takes a snapshot first, and `verify` (`scripts/verify.py`, read-only)
+confirms on the real controller that each network has the right VLAN, subnet
+and mDNS setting, each zone has its network, every `tofu:` policy is present
+and enabled, each SSID is on the right network, the reservations have the
+right fixed IPs, and the HomeBase port is on Cameras. It exits non-zero on any
+mismatch.
 
 ## Layout
 
@@ -194,4 +252,8 @@ tofu init -backend=false && tofu test
 | `existing_imports.tf`, `existing.generated.tf` | generated at stage 0: everything else, read-only |
 | `scripts/discover.py` | read-only controller inventory, writes the import files |
 | `scripts/protect_generated.py` | adds `prevent_destroy`/`ignore_changes` and redacts secrets |
+| `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump |
+| `scripts/verify.py` | read-only post-apply check against the controller |
 | `bin/tf`, `bin/tf-env` | run `tofu` or any command with Bitwarden secrets injected |
+| `mise.toml` | pinned tools and tasks |
+| `.github/workflows/ci.yml`, `.tflint.hcl` | CI checks |

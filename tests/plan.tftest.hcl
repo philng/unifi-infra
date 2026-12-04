@@ -66,6 +66,10 @@ run "plan_network_plan" {
     condition     = unifi_wlan.this["home"].name == "MyRouterFast" && unifi_wlan.home_iot[0].name == "MyRouterFast-IoT" && unifi_wlan.this["home_guest"].l2_isolation
     error_message = "SSIDs wrong"
   }
+  assert {
+    condition     = output.expected.networks["IoT"].subnet == "192.168.20.1/24" && contains(output.expected.policies, "tofu: homelab-to-trusted")
+    error_message = "verify.py expectations must reflect the plan"
+  }
 }
 
 run "plan_haos_in_homelab_lutron_in_iot" {

@@ -1,0 +1,74 @@
+# Pinned tooling. `mise install` gets everything; `mise run <task>` runs it.
+# CI uses the same file, so local runs and CI use identical versions.
+
+[tools]
+opentofu = "1.10.7"
+"aqua:bitwarden/sdk-sm" = "2.0.0" # bws, Bitwarden Secrets Manager CLI
+tflint = "0.59.1"
+python = "3.12"
+
+[env]
+# Secrets are never set here: BWS_ACCESS_TOKEN and BWS_PROJECT_ID come from
+# your shell (e.g. a keychain), and `bws run` injects the rest per command.
+TF_IN_AUTOMATION = "1"
+
+# ---------- offline checks (no controller, no secrets) ----------
+
+[tasks.init]
+description = "Download providers (no backend, no secrets)"
+run = "tofu init -backend=false -input=false"
+
+[tasks.fmt]
+description = "Format all HCL"
+run = "tofu fmt -recursive"
+
+[tasks."check:fmt"]
+description = "Fail if HCL is not formatted"
+run = "tofu fmt -check -recursive -diff"
+
+[tasks.lint]
+description = "tflint + Python syntax check"
+run = [
+  "tflint --init",
+  "tflint --format compact",
+  "python3 -m py_compile scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py",
+]
+
+[tasks.validate]
+description = "tofu validate"
+depends = ["init"]
+run = "tofu validate"
+
+[tasks.test]
+description = "Offline plan tests against a mocked UniFi provider"
+depends = ["init"]
+run = "tofu test"
+
+[tasks.check]
+description = "Everything CI runs"
+depends = ["check:fmt", "lint", "validate", "test"]
+
+# ---------- live (talks to the controller; secrets via bws) ----------
+
+[tasks.discover]
+description = "Read-only controller inventory; writes the import/adoption files"
+run = "./bin/tf-env python3 scripts/discover.py"
+
+[tasks.plan]
+description = "tofu plan with secrets from Bitwarden (pass extra args after --)"
+run = "./bin/tf plan -out=tfplan"
+
+[tasks.snapshot]
+description = "Back up the controller (.unf) and dump its config as JSON to snapshots/"
+run = "./bin/tf-env python3 scripts/snapshot.py"
+
+[tasks.apply]
+description = "Snapshot the controller, then apply the plan saved by `mise run plan`"
+run = [
+  "./bin/tf-env python3 scripts/snapshot.py",
+  "./bin/tf apply tfplan",
+]
+
+[tasks.verify]
+description = "Read-only check that the controller matches this config"
+run = "./bin/tf output -json expected | ./bin/tf-env python3 scripts/verify.py"
