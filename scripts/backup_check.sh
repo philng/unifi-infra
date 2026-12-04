@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Diagnose the encrypted Drive backup remote: mise run backup:check
 # Prints which rclone settings are present (names only, never values), then
-# tests Drive sign-in, creates the backup folder if it's missing, and does an
-# encrypted write/read/delete round trip. Shows rclone's own error on failure.
+# tests the Drive sign-in while creating the backup folder if it's missing, and
+# does an encrypted write and read back. Shows rclone's own error on failure.
 # Run through bin/tf-env (the mise task does), so the RCLONE_CONFIG_* secrets
 # from Bitwarden are in the environment.
 set -uo pipefail
@@ -25,16 +25,19 @@ for k in RCLONE_CONFIG_GDRIVE_TYPE RCLONE_CONFIG_GDRIVE_SCOPE RCLONE_CONFIG_GDRI
 done
 [ "$missing" = 0 ] || fail "settings missing from Bitwarden: rerun ./bootstrap.sh (secrets:setup creates them)"
 
-echo "Drive sign-in (gdrive:)..."
-run lsd gdrive: || fail "Google Drive rejected the sign-in. Delete RCLONE_CONFIG_GDRIVE_TOKEN in Bitwarden, then rerun ./bootstrap.sh to sign in again"
+# Three rclone calls in all: Drive is slow per call (each one also refreshes
+# the sign-in token), so each step proves as much as it can.
+echo "Drive sign-in and backup folder..."
+run mkdir "$remote:" || fail "Google Drive rejected the sign-in or the folder. If it's the sign-in: delete RCLONE_CONFIG_GDRIVE_TOKEN in Bitwarden, then rerun ./bootstrap.sh to sign in again"
 echo "  ok"
-echo "Backup folder ($remote:)..."
-run mkdir "$remote:" || fail "could not create the backup folder"
+echo "Encrypted write and read back..."
+# A fixed name, overwritten each time, so there's nothing to delete.
+probe=".backup-check"
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+printf '%s\n' "$stamp" | run rcat "$remote:$probe" || fail "encrypted write failed"
+[ "$(rclone cat "$remote:$probe" 2>/dev/null)" = "$stamp" ] || fail "read back failed (wrong crypt password/salt?)"
 echo "  ok"
-echo "Encrypted write/read/delete..."
-probe=".backup-check-$$"
-printf 'ok\n' | run rcat "$remote:$probe" || fail "encrypted write failed"
-[ "$(rclone cat "$remote:$probe" 2>/dev/null)" = ok ] || { run deletefile "$remote:$probe"; fail "read back failed (wrong crypt password/salt?)"; }
-run deletefile "$remote:$probe" || fail "delete failed"
-echo "  ok"
+# Lets bootstrap skip this check for a week (mise run backup:check always runs it).
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/unifi-infra"
+mkdir -p "$cache" && printf '%s\n' "${UNIFI_BACKUP_TARGET:-$remote}" > "$cache/backup-check.ok"
 echo "Drive backup remote works."

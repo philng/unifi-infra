@@ -39,7 +39,11 @@ step "Encrypted Drive backup remote"
 # Same as `mise run backup:check`: creates the folder on first run and prints
 # rclone's own error if something's wrong.
 bin/tf-env scripts/backup_move.sh || true   # older setups: move backups to the current folder
-if ! bin/tf-env scripts/backup_check.sh; then
+ok_file="${XDG_CACHE_HOME:-$HOME/.cache}/unifi-infra/backup-check.ok"
+if [ -n "$(find "$ok_file" -mtime -7 2>/dev/null)" ] &&
+   [ "$(cat "$ok_file")" = "gdrive:${UNIFI_BACKUP_DRIVE_PATH:-Backups/unifi-infra}" ]; then
+  echo "worked in the last 7 days (mise run backup:check to test again)"
+elif ! bin/tf-env scripts/backup_check.sh; then
   echo "WARNING: Drive backup remote not working (see above); snapshots will stay local only."
   echo "Fix it, then check again with: mise run backup:check"
 fi

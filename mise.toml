@@ -39,7 +39,7 @@ run = [
   "tflint --init",
   "tflint --format compact",
   "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/secrets_escrow.py scripts/set_stage.py scripts/check_public_safe.py",
-  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds bin/backup-path-env scripts/site_sync.sh scripts/backup_check.sh scripts/backup_move.sh",
+  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds bin/backup-path-env scripts/site_sync.sh scripts/backup_check.sh scripts/backup_move.sh scripts/backup_restore.sh",
 ]
 
 [tasks.validate]
@@ -100,11 +100,11 @@ run = "./bin/tf-env scripts/backup_move.sh"
 
 [tasks."backup:list"]
 description = "List snapshots stored on the encrypted Drive remote"
-run = "./bin/tf-env sh -c 'rclone lsd \"$UNIFI_BACKUP_REMOTE:\"'"
+run = "./bin/tf-env sh -c 'rclone lsf \"$UNIFI_BACKUP_REMOTE:\" --exclude site/ --exclude .backup-check'"
 
 [tasks."backup:restore"]
 description = "Download a snapshot from Drive: mise run backup:restore -- <timestamp>"
-run = "./bin/tf-env sh -c 'rclone copy \"$UNIFI_BACKUP_REMOTE:$0\" \"snapshots/$0\" && echo restored to snapshots/$0'"
+run = "./bin/tf-env scripts/backup_restore.sh"
 
 [tasks."site:backup"]
 description = "Back up gitignored site files + encrypted state to the encrypted Drive remote"
