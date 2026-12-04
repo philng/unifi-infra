@@ -447,11 +447,27 @@ because every call refreshes the sign-in and Google throttles rclone's
 shared, built-in app. For the biggest speed-up, use your own Google app
 (optional, free):
 
-1. In the [Google Cloud console](https://console.cloud.google.com/), create a
-   project, enable the **Google Drive API**, set up the **OAuth consent
-   screen** (External, add yourself as a test user, then *Publish app* so the
-   sign-in doesn't expire after 7 days), and create an **OAuth client ID** of
-   type *Desktop app*.
+1. In the [Google Cloud console](https://console.cloud.google.com/):
+   1. **Create a project:** project picker at the top → *New project* → any
+      name (e.g. `homelab-rclone`) → *Create*, then select it.
+   2. **Enable the Drive API:** *APIs & Services → Library* → search
+      **Google Drive API** → *Enable*.
+   3. **Set up the OAuth consent screen:** *APIs & Services → OAuth consent
+      screen* (it opens *Google Auth Platform*) → *Get started*:
+      * *App information:* any app name (e.g. `homelab-rclone`) and your
+        email as the support email → *Next*.
+      * *Audience:* **External** → *Next*.
+      * *Contact information:* your email → *Next*.
+      * Agree to the policy → *Continue* → *Create*.
+      * *Audience* page: under *Test users* → *Add users* → your Google
+        address → *Save*. Then under *Publishing status* → *Publish app* →
+        *Confirm*, so the sign-in doesn't expire after 7 days.
+      You don't need to add scopes or submit the app for verification. When
+      you sign in later, Google may warn "Google hasn't verified this app";
+      choose *Advanced* → *Go to … (unsafe)*, since it's your own app.
+   4. **Create the client:** *Clients* → *Create client* → application type
+      **Desktop app** → any name → *Create*. Copy the client ID and client
+      secret.
 2. In Bitwarden Secrets Manager, add `RCLONE_CONFIG_GDRIVE_CLIENT_ID` and
    `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET` with those values, and delete
    `RCLONE_CONFIG_GDRIVE_TOKEN` (a sign-in only works with the app that made it).
