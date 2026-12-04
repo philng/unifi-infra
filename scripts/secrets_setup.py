@@ -63,15 +63,46 @@ def ask(prompt, default=None, secret=False):
             return v
 
 
+def parse_authorize(out):
+    """Return the token JSON from `rclone authorize` stdout.
+
+    Older rclone prints the token JSON between `--->` and `<---End paste`.
+    Newer rclone (1.6x+, incl. the pinned 1.71) prints a base64 blob there
+    that decodes to {"token": "<token JSON>"}. Accept both.
+    """
+    m = re.search(r"--->\s*(.*?)\s*<---", out, re.S)
+    if not m:
+        return None
+    blob = m.group(1).strip()
+    if not blob.startswith("{"):
+        try:
+            blob = base64.urlsafe_b64decode(blob + "=" * (-len(blob) % 4)).decode()
+        except ValueError:
+            return None
+    try:
+        data = json.loads(blob)
+    except ValueError:
+        return None
+    if isinstance(data, dict) and isinstance(data.get("token"), str):
+        try:
+            data = json.loads(data["token"])
+        except ValueError:
+            return None
+    if not isinstance(data, dict) or "access_token" not in data:
+        return None
+    return json.dumps(data, separators=(",", ":"))
+
+
 def drive_token():
     blob = base64.urlsafe_b64encode(json.dumps({"scope": "drive.file"}).encode()).decode().rstrip("=")
     print("\nOpening a browser to sign rclone in to Google Drive (scope: files rclone creates only)...")
     # stderr (the sign-in link) goes to the terminal; the token comes on stdout.
     r = subprocess.run(["rclone", "authorize", "drive", blob], stdout=subprocess.PIPE, text=True)
-    m = re.search(r"--->\s*(\{.*?\})\s*<---", r.stdout, re.S)
-    if r.returncode or not m:
-        sys.exit("rclone authorize did not return a token.")
-    return m.group(1)
+    token = None if r.returncode else parse_authorize(r.stdout)
+    if not token:
+        sys.exit("rclone authorize did not return a token. Secrets created so far are kept; "
+                 "rerun `mise run secrets:setup` to continue.")
+    return token
 
 
 def main():
