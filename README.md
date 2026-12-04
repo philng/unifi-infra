@@ -375,6 +375,29 @@ addresses. Then:
      Check the Lutron integration in Home Assistant afterwards: if it was set
      up with the bridge's old IP, update it to 192.168.20.11.
 
+### Putting your other devices on the right network
+
+Once stage 4 is applied, sort out everything else that's connected:
+
+```sh
+mise run devices:assign            # only devices it hasn't asked about before
+mise run devices:assign -- --all   # go through every device again
+```
+
+It lists every connected device with its vendor, current network and whether
+it's wired, and suggests a network: the reservations in this config first,
+then by name and vendor (cameras → Cameras, smart-home gear and TVs → IoT,
+servers and VMs → Homelab, phones and laptops → Trusted, UniFi gear stays on
+Default, anything unknown → IoT). Press Enter to accept, or type `t`, `i`,
+`c`, `g`, `h`, `d` (or `s` to skip). Your choices are saved in
+`device_assignments.auto.tfvars.json` (gitignored, backed up with the site
+files), and `mise run verify` checks them from then on.
+
+Then it shows what it would change and asks first. Wired devices get their
+switch port's native network set, with the same safety rules as
+`mise run ports:move`. Wi-Fi can't be assigned per device, so for those it
+tells you which Wi-Fi (or IoT key) to rejoin with.
+
 ### Stage 5: HomeBase port
 
 Set `homebase_port` (`switch_mac`, `port_number`) in `site.auto.tfvars`. Run discover again with
@@ -621,6 +644,7 @@ mismatch.
 | `scripts/drive_client.py` | switches Drive backups to your own Google app (`mise run secrets:drive-client`) |
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
 | `scripts/move_ports.py` | moves wired reserved devices to their network by their switch port (`mise run ports:move`) |
+| `scripts/assign_devices.py` | suggests and applies a network for each connected device (`mise run devices:assign`) |
 | `scripts/set_stage.py` | sets the rollout stage in `site.auto.tfvars` (`mise run stage -- <n>`) |
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/backup_move.sh` | moves Drive backups to the configured folder (`mise run backup:move`) |

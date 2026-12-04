@@ -50,5 +50,6 @@ output "expected" {
       port       = var.homebase_port.port_number
       network    = local.networks["cameras"].name
     }
+    device_assignments = { for mac, net in var.device_assignments : lower(mac) => net }
   }
 }

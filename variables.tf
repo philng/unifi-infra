@@ -192,3 +192,17 @@ variable "existing_port_overrides" {
   }))
   default = {}
 }
+
+variable "device_assignments" {
+  description = <<-EOT
+    Network chosen for each device, keyed by MAC (e.g. "IoT"). Written by
+    `mise run devices:assign` to device_assignments.auto.tfvars.json
+    (gitignored); `mise run verify` checks that wired devices are on it.
+  EOT
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for n in values(var.device_assignments) : contains(["Trusted", "IoT", "Cameras", "Guest", "Homelab", "Default"], n)])
+    error_message = "Each device_assignments value must be Trusted, IoT, Cameras, Guest, Homelab or Default."
+  }
+}

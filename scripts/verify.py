@@ -77,6 +77,19 @@ def main():
             u = users.get(mac, {})
             check(u.get("use_fixedip") and u.get("fixed_ip") == ip, f"reservation {mac} -> {ip} (got {u.get('fixed_ip')})")
 
+    if exp.get("device_assignments"):
+        clients = {cl.get("mac", "").lower(): cl for cl in c.get(v1 + "/stat/sta")}
+        for mac, net in sorted(exp["device_assignments"].items()):
+            cl = clients.get(mac)
+            if not cl:
+                continue  # not connected right now
+            got = id_to_name.get(cl.get("network_id")) or cl.get("network")
+            name = cl.get("name") or cl.get("hostname") or mac
+            if cl.get("is_wired"):
+                check(got == net, f"device {name} on {net} (got {got}; mise run devices:assign moves its port)")
+            elif got != net:
+                notes.append(f"device {name} is on {got}, assigned {net}: rejoin it with the matching Wi-Fi or key")
+
     hb = exp.get("homebase_port")
     if hb:
         dev = next((d for d in c.get(v1 + "/stat/device") if d.get("mac", "").lower() == hb["switch_mac"]), None)
