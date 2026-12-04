@@ -43,7 +43,7 @@ run "plan_network_plan" {
     error_message = "mDNS should be on for Trusted and IoT only"
   }
   assert {
-    condition     = unifi_network.this["homelab"].vlan_id == 50 && unifi_network.this["homelab"].subnet == "10.0.50.1/24"
+    condition     = unifi_network.this["homelab"].vlan_id == 50 && unifi_network.this["homelab"].subnet == "192.168.50.1/24" && unifi_network.this["trusted"].subnet == "192.168.10.1/24"
     error_message = "Homelab network wrong"
   }
   assert {
@@ -107,11 +107,30 @@ run "reservations_from_discovered_macs" {
   }
 
   assert {
-    condition     = unifi_user.reservation["haos"].fixed_ip == "10.0.20.10" && unifi_user.reservation["lutron"].fixed_ip == "10.0.20.11"
+    condition     = unifi_user.reservation["haos"].fixed_ip == "192.168.20.10" && unifi_user.reservation["lutron"].fixed_ip == "192.168.20.11"
     error_message = "HAOS and Lutron bridge must get fixed IPs"
   }
   assert {
     condition     = unifi_user.reservation["lutron"].mac == "aa:bb:cc:00:00:11"
     error_message = "MAC should be normalised to lower case"
+  }
+}
+
+run "existing_subnets_and_gateway_prefix_win" {
+  command = plan
+
+  variables {
+    lan_prefix  = "10.1"
+    discovered  = { network_subnets = { iot = "172.16.20.1/24" } }
+    client_macs = { haos = "aa:bb:cc:00:00:10", lutron = "aa:bb:cc:00:00:11" }
+  }
+
+  assert {
+    condition     = unifi_network.this["iot"].subnet == "172.16.20.1/24" && unifi_network.this["cameras"].subnet == "10.1.30.1/24"
+    error_message = "existing IoT subnet must be kept; new ones follow lan_prefix"
+  }
+  assert {
+    condition     = unifi_user.reservation["haos"].fixed_ip == "172.16.20.10" && unifi_user.reservation["lutron"].fixed_ip == "172.16.20.11"
+    error_message = "reservations follow the IoT subnet"
   }
 }

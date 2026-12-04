@@ -9,12 +9,20 @@ Bitwarden Secrets Manager and are never written to disk or to git.
 
 | Network | VLAN | Subnet | Zone | mDNS | Notes |
 |---|---|---|---|---|---|
-| Default (Mgmt) | 1 | 192.168.1.0/24 | Internal (built-in) | | Existing. Imported read-only, UniFi gear only |
-| Trusted | 10 | 10.0.10.0/24 | Trusted | on | Phones, laptops |
-| IoT | 20 | 10.0.20.0/24 | IoT | on | Smart devices, Home Assistant at 10.0.20.10 |
-| Cameras | 30 | 10.0.30.0/24 | Cameras | | HomeBase (wired), doorbell |
-| Guest | 40 | 10.0.40.0/24 | Hotspot (built-in) | | Internet only, client isolation |
-| Homelab | 50 | 10.0.50.0/24 | Homelab | | Proxmox guests |
+| Default (Mgmt) | 1 | your current LAN, e.g. 192.168.1.0/24 | Internal (built-in) | | Existing. Imported read-only, UniFi gear only |
+| Trusted | 10 | 192.168.10.0/24 | Trusted | on | Phones, laptops |
+| IoT | 20 | 192.168.20.0/24 | IoT | on | Smart devices, Home Assistant .10, Caséta bridge .11 |
+| Cameras | 30 | 192.168.30.0/24 | Cameras | | HomeBase (wired), doorbell |
+| Guest | 40 | 192.168.40.0/24 | Hotspot (built-in) | | Internet only, client isolation |
+| Homelab | 50 | 192.168.50.0/24 | Homelab | | Proxmox guests |
+
+**Addressing follows your current gateway.** New networks are
+`<lan_prefix>.<VLAN>.0/24`, so the third octet always equals the VLAN. With a
+192.168.1.1 gateway that gives the subnets above. `discover.py` reads
+`lan_prefix` from your existing Default network. A network that already exists
+on the controller keeps its current subnet, and the Home Assistant/Caséta
+addresses follow the IoT subnet (.10 and .11). The table shows the result for
+a 192.168.1.x LAN. Run `./bin/tf output addresses` to see the actual values.
 
 **SSIDs:** `MyRouterFast` → Trusted (WPA2/WPA3, visible), `MyRouterFast-IoT` →
 IoT (WPA2, plus a Cameras PPSK you add in the UI), `MyRouterFast-Guest` → Guest.
@@ -24,7 +32,7 @@ IoT (WPA2, plus a Cameras PPSK you add in the UI), `MyRouterFast-Guest` → Gues
 1. Trusted → Mgmt, IoT, Cameras, Homelab, internet: allow
 2. IoT → Trusted, Mgmt: block new connections
 3. Cameras → every home zone: block new connections. Cameras → internet: allow
-4. Home Assistant (10.0.20.10) → Cameras: allow
+4. Home Assistant (192.168.20.10) → Cameras: allow
 5. Trusted → Home Assistant TCP 8123: allow
 6. Guest → every home zone: block (internet only)
 7. Homelab → every home zone: block new connections. Homelab → internet: allow.
@@ -33,7 +41,7 @@ IoT (WPA2, plus a Cameras PPSK you add in the UI), `MyRouterFast-Guest` → Gues
    Skipped when both are in the same zone (the default, both on IoT), because
    traffic inside a zone is already allowed.
 
-**Fixed IPs:** Home Assistant (10.0.20.10) and the Caséta bridge (10.0.20.11)
+**Fixed IPs:** Home Assistant (192.168.20.10) and the Caséta bridge (192.168.20.11)
 get DHCP reservations keyed by MAC, so their addresses never change and the
 policies above stay correct. You don't need to look up the MACs:
 `discover.py` finds both clients by hostname (`homeassistant…`, `lutron…`/
@@ -141,14 +149,14 @@ shows up in the Hotspot zone.
 
 Check that `clients.auto.tfvars.json` has MACs for `haos` and `lutron`
 (from discover), then set `stage = 3`. If `MyRouterFast` already exists it is adopted. The plan will show
-it moving to the Trusted network, so its clients reconnect and get 10.0.10.x
+it moving to the Trusted network, so its clients reconnect and get 192.168.10.x
 addresses. Then:
 
 1. Add the Cameras PPSK in the UI: *WiFi → MyRouterFast-IoT → Private
    Pre-Shared Keys*, using `WIFI_PPSK_CAMERAS` from Bitwarden, on network
    Cameras.
 2. Move devices over a few at a time, starting with Home Assistant (it gets
-   10.0.20.10 from its reservation) and the Caséta bridge (10.0.20.11). Once
+   192.168.20.10 from its reservation) and the Caséta bridge (192.168.20.11). Once
    they're on IoT, reboot each one (or renew its lease) so it picks up the
    fixed address. `homeassistant.local` keeps working, since mDNS is on.
 

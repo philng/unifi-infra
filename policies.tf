@@ -42,7 +42,7 @@ locals {
     {
       "ha-to-cameras" = {
         action  = "ALLOW", src = var.haos.zone, dst = "cameras"
-        src_ips = [var.haos.ip]
+        src_ips = [local.haos_ip]
       }
     },
 
@@ -50,7 +50,7 @@ locals {
     {
       "trusted-to-ha-8123" = {
         action   = "ALLOW", src = "trusted", dst = var.haos.zone
-        dst_ips  = [var.haos.ip]
+        dst_ips  = [local.haos_ip]
         protocol = "tcp", dst_port = 8123
       }
     },
@@ -70,11 +70,11 @@ locals {
 
   # 8. HAOS -> Lutron bridge, one policy per port.
   lutron_policies = (
-    var.lutron_bridge.ip == null || var.lutron_bridge.zone == var.haos.zone ? {} :
+    var.lutron_bridge.zone == var.haos.zone ? {} :
     { for p in var.lutron_bridge.ports :
       "haos-to-lutron-${p}" => {
         action   = "ALLOW", src = var.haos.zone, dst = var.lutron_bridge.zone
-        src_ips  = [var.haos.ip], dst_ips = [var.lutron_bridge.ip]
+        src_ips  = [local.haos_ip], dst_ips = [local.lutron_ip]
         protocol = "tcp", dst_port = p
       }
     }

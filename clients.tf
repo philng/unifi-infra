@@ -6,10 +6,10 @@ locals {
 
   reservations = merge(
     local.haos_mac == null ? {} : {
-      haos = { name = "Home Assistant", mac = local.haos_mac, ip = var.haos.ip, network = var.haos.zone }
+      haos = { name = "Home Assistant", mac = local.haos_mac, ip = local.haos_ip, network = var.haos.zone }
     },
-    local.lutron_mac == null || var.lutron_bridge.ip == null ? {} : {
-      lutron = { name = "Lutron Caseta Bridge", mac = local.lutron_mac, ip = var.lutron_bridge.ip, network = var.lutron_bridge.zone }
+    local.lutron_mac == null ? {} : {
+      lutron = { name = "Lutron Caseta Bridge", mac = local.lutron_mac, ip = local.lutron_ip, network = var.lutron_bridge.zone }
     },
   )
 }
