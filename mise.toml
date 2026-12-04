@@ -5,12 +5,15 @@
 opentofu = "1.10.7"
 "aqua:bitwarden/sdk-sm" = "2.0.0" # bws, Bitwarden Secrets Manager CLI
 tflint = "0.59.1"
+rclone = "1.71.2" # encrypted off-site copy of pre-apply snapshots
 python = "3.12"
 
 [env]
 # Secrets are never set here: BWS_ACCESS_TOKEN and BWS_PROJECT_ID come from
 # your shell (e.g. a keychain), and `bws run` injects the rest per command.
 TF_IN_AUTOMATION = "1"
+# rclone crypt remote that pre-apply snapshots are uploaded to (see README).
+UNIFI_BACKUP_REMOTE = "unifibackup"
 
 # ---------- offline checks (no controller, no secrets) ----------
 
@@ -61,6 +64,14 @@ run = "./bin/tf plan -out=tfplan"
 [tasks.snapshot]
 description = "Back up the controller (.unf) and dump its config as JSON to snapshots/"
 run = "./bin/tf-env python3 scripts/snapshot.py"
+
+[tasks."backup:list"]
+description = "List snapshots stored on the encrypted Drive remote"
+run = "./bin/tf-env sh -c 'rclone lsd \"$UNIFI_BACKUP_REMOTE:\"'"
+
+[tasks."backup:restore"]
+description = "Download a snapshot from Drive: mise run backup:restore -- <timestamp>"
+run = "./bin/tf-env sh -c 'rclone copy \"$UNIFI_BACKUP_REMOTE:$0\" \"snapshots/$0\" && echo restored to snapshots/$0'"
 
 [tasks.apply]
 description = "Snapshot the controller, then apply the plan saved by `mise run plan`"

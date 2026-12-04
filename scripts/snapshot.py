@@ -12,6 +12,12 @@ Writes snapshots/<UTC timestamp>/ (gitignored: it contains Wi-Fi passwords):
   reservations.json    clients with fixed IPs
   settings.json        site settings (mDNS, etc.)
 
+Then the folder is uploaded to an rclone crypt remote (Google Drive, encrypted
+client-side) named by $UNIFI_BACKUP_REMOTE (default "unifibackup"), into
+<remote>:<timestamp>/. If that remote isn't configured, or the upload fails,
+it warns and carries on: the local snapshot already exists, so a Drive hiccup
+shouldn't block a network change. Pass --no-upload to skip it.
+
 Only the backup request is a POST; it creates a backup file on the console and
 changes no configuration. If the .unf backup can't be made the script fails,
 so apply does not run, unless you pass --allow-no-unf (the JSON is still saved).
@@ -20,7 +26,9 @@ import argparse
 import datetime
 import json
 import os
+import shutil
 import ssl
+import subprocess
 import sys
 import urllib.request
 
@@ -35,9 +43,28 @@ def ctx(insecure):
     return c
 
 
+def upload(folder, stamp):
+    remote = os.environ.get("UNIFI_BACKUP_REMOTE", "unifibackup").rstrip(":")
+    if not shutil.which("rclone"):
+        print("warning: rclone not installed (mise install); snapshot NOT uploaded", file=sys.stderr)
+        return
+    remotes = subprocess.run(["rclone", "listremotes"], capture_output=True, text=True).stdout.split()
+    if f"{remote}:" not in remotes:
+        print(f"warning: rclone remote '{remote}:' not configured (see README, Off-site backups); "
+              "snapshot NOT uploaded", file=sys.stderr)
+        return
+    dest = f"{remote}:{stamp}"
+    r = subprocess.run(["rclone", "copy", folder, dest, "--stats-one-line", "-q"])
+    if r.returncode == 0:
+        print(f"  uploaded to {dest} (encrypted)")
+    else:
+        print(f"warning: upload to {dest} failed (rclone exit {r.returncode}); local copy kept", file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--allow-no-unf", action="store_true", help="continue if the .unf backup fails")
+    ap.add_argument("--no-upload", action="store_true", help="don't upload to the rclone remote")
     ap.add_argument("--out-dir", default=os.path.join(os.path.dirname(__file__), "..", "snapshots"))
     a = ap.parse_args()
 
@@ -51,7 +78,7 @@ def main():
 
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out = os.path.abspath(os.path.join(a.out_dir, stamp))
-    os.makedirs(out, mode=0o700)
+    os.makedirs(out, mode=0o700, exist_ok=True)
 
     dumps = {
         "networks": (v1 + "/rest/networkconf", None),
@@ -93,6 +120,8 @@ def main():
         print(f"warning: .unf backup failed: {e}", file=sys.stderr)
 
     print(f"\nSnapshot: {out}")
+    if not a.no_upload:
+        upload(out, stamp)
     if not unf_ok:
         msg = ("No .unf backup. Download one in the UniFi app (Settings > Control Plane > Backups > "
                "Download) into that folder, then rerun with --allow-no-unf.")
