@@ -102,8 +102,9 @@ connections opened from the other side still get through.
     `imports.tf` imports each one at the stage that manages it.
   * Everything else (the Default network, other SSIDs, custom zones and
     policies) is imported **read-only**. `protect_generated.py` adds
-    `prevent_destroy = true` and `ignore_changes = all` to each one and
-    redacts its secrets.
+    `prevent_destroy = true` and `ignore_changes = all` to each one, removes
+    its secrets, and removes the empty attributes the generator writes (unused
+    WAN, VPN and WireGuard fields), which the provider would reject.
   * WAN and VPN networks and the built-in zones are never managed. Built-in
     zones are only looked up by name.
 * **Every network, zone, SSID and device resource has `prevent_destroy`**, so a
@@ -411,7 +412,7 @@ mismatch.
 | `imports.tf` | adopts existing objects that match the plan |
 | `existing_imports.tf`, `existing.generated.tf` | generated at stage 0: everything else, read-only |
 | `scripts/discover.py` | read-only controller inventory, writes the import files |
-| `scripts/protect_generated.py` | adds `prevent_destroy`/`ignore_changes` and redacts secrets |
+| `scripts/protect_generated.py` | adds `prevent_destroy`/`ignore_changes`, removes secrets and empty attributes |
 | `scripts/secrets_setup.py` | creates missing Bitwarden secrets (`mise run secrets:setup`) |
 | `scripts/secrets_escrow.py` | copies the recovery keys to your personal vault (`mise run secrets:escrow`) |
 | `scripts/set_stage.py` | sets the rollout stage in `site.auto.tfvars` (`mise run stage -- <n>`) |

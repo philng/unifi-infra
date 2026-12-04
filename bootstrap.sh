@@ -48,8 +48,9 @@ if [ ! -f existing_imports.tf ]; then
 fi
 if [ ! -f existing.generated.tf ]; then
   bin/tf plan -input=false -generate-config-out=existing.generated.tf >/dev/null 2>&1 || true
-  [ -f existing.generated.tf ] && python3 scripts/protect_generated.py existing.generated.tf
 fi
+# Always (idempotent): also repairs a file hardened by an older version.
+[ -f existing.generated.tf ] && python3 scripts/protect_generated.py existing.generated.tf
 mise run plan
 
 step "Done"
