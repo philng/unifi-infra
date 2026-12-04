@@ -35,7 +35,7 @@ run = [
   "tflint --init",
   "tflint --format compact",
   "python3 -m py_compile scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py",
-  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds",
+  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds scripts/site_sync.sh",
 ]
 
 [tasks.validate]
@@ -48,9 +48,13 @@ description = "Offline plan tests against a mocked UniFi provider"
 depends = ["init"]
 run = "tofu test"
 
+[tasks."check:public"]
+description = "Fail if anything network-identifying or secret is tracked in git"
+run = "python3 scripts/check_public_safe.py"
+
 [tasks.check]
 description = "Everything CI runs"
-depends = ["check:fmt", "lint", "validate", "test"]
+depends = ["check:fmt", "check:public", "lint", "validate", "test"]
 
 # ---------- live (talks to the controller; secrets via bws) ----------
 
@@ -78,11 +82,20 @@ run = "./bin/tf-env sh -c 'rclone lsd \"$UNIFI_BACKUP_REMOTE:\"'"
 description = "Download a snapshot from Drive: mise run backup:restore -- <timestamp>"
 run = "./bin/tf-env sh -c 'rclone copy \"$UNIFI_BACKUP_REMOTE:$0\" \"snapshots/$0\" && echo restored to snapshots/$0'"
 
+[tasks."site:backup"]
+description = "Back up gitignored site files + encrypted state to the encrypted Drive remote"
+run = "./bin/tf-env scripts/site_sync.sh backup"
+
+[tasks."site:restore"]
+description = "Restore missing site files + state from Drive (never overwrites local files)"
+run = "./bin/tf-env scripts/site_sync.sh restore"
+
 [tasks.apply]
-description = "Snapshot the controller, then apply the plan saved by `mise run plan`"
+description = "Snapshot the controller, apply the plan saved by `mise run plan`, back up site files"
 run = [
   "./bin/tf-env python3 scripts/snapshot.py",
   "./bin/tf apply tfplan",
+  "./bin/tf-env scripts/site_sync.sh backup || echo 'WARNING: site backup to Drive failed; local files kept'",
 ]
 
 [tasks.verify]

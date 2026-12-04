@@ -29,9 +29,8 @@ variable "wifi_passphrase_guest" {
 }
 
 variable "ssid_base" {
-  description = "Base SSID name. SSIDs are <base>, <base>-IoT and <base>-Guest."
+  description = "Main SSID name; the others are <base>-IoT and <base>-Guest. From Bitwarden (TF_VAR_ssid_base) so it stays out of git."
   type        = string
-  default     = "MyRouterFast"
 }
 
 # ---------------------------------------------------------------------------

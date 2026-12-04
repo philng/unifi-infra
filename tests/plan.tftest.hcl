@@ -17,6 +17,7 @@ variables {
   wifi_passphrase_trusted = "x"
   wifi_passphrase_iot     = "y"
   wifi_passphrase_guest   = "z"
+  ssid_base               = "ExampleNet"
   stage                   = 4
 }
 
@@ -63,7 +64,7 @@ run "plan_network_plan" {
     error_message = "HomeBase port is skipped until switch MAC and port are set"
   }
   assert {
-    condition     = unifi_wlan.this["home"].name == "MyRouterFast" && unifi_wlan.home_iot[0].name == "MyRouterFast-IoT" && unifi_wlan.this["home_guest"].l2_isolation
+    condition     = unifi_wlan.this["home"].name == "ExampleNet" && unifi_wlan.home_iot[0].name == "ExampleNet-IoT" && unifi_wlan.this["home_guest"].l2_isolation
     error_message = "SSIDs wrong"
   }
   assert {

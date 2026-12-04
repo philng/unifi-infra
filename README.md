@@ -49,8 +49,8 @@ on the controller keeps its current subnet, and the Home Assistant/Caséta
 addresses follow the IoT subnet (.10 and .11). The table shows the result for
 a 192.168.1.x LAN. Run `./bin/tf output addresses` to see the actual values.
 
-**SSIDs:** `MyRouterFast` → Trusted (WPA2/WPA3, visible), `MyRouterFast-IoT` →
-IoT (WPA2, plus a Cameras PPSK you add in the UI), `MyRouterFast-Guest` → Guest.
+**SSIDs:** `<SSID>` → Trusted (WPA2/WPA3, visible), `<SSID>-IoT` →
+IoT (WPA2, plus a Cameras PPSK you add in the UI), `<SSID>-Guest` → Guest.
 
 **Firewall (zone policies, all named `tofu: …`):**
 
@@ -71,7 +71,7 @@ get DHCP reservations keyed by MAC, so their addresses never change and the
 policies above stay correct. You don't need to look up the MACs:
 `discover.py` finds both clients by hostname (`homeassistant…`, `lutron…`/
 `caseta…`) and writes them to `clients.auto.tfvars.json`. If it can't find one
-(or finds several), it says so; then set `mac` in `terraform.tfvars`.
+(or finds several), it says so; then set `mac` in `site.auto.tfvars` (gitignored).
 
 "Block new connections" matches only `NEW`/`INVALID` states, so replies to
 connections opened from the other side still get through.
@@ -129,7 +129,7 @@ so you can rerun it anytime (`-- --dry-run` shows what it would do).
 | `UNIFI_API` | asks (default `https://192.168.1.1`) |
 | `UNIFI_API_KEY` | asks (the key from step 1, hidden input) |
 | `UNIFI_INSECURE` | asks (default `true`, for the console's self-signed cert) |
-| `TF_VAR_wifi_passphrase_trusted` | asks for the **current** `MyRouterFast` password so devices stay connected, or press Enter to generate one |
+| `TF_VAR_wifi_passphrase_trusted` | asks for the **current** `<SSID>` password so devices stay connected, or press Enter to generate one |
 | `TF_VAR_state_passphrase` | generated (encrypts state, **don't lose it**) |
 | `TF_VAR_wifi_passphrase_iot`, `TF_VAR_wifi_passphrase_guest`, `WIFI_PPSK_CAMERAS` | generated, easy to type (`abcde-fghjk-…`, no 0/O/1/l) |
 | `UNIFI_BACKUP_PASSWORD`, `UNIFI_BACKUP_SALT` | generated (Drive backup encryption, **don't lose them**) |
@@ -145,7 +145,7 @@ were ever deleted, you would need them to read state and the Drive backups.
 offline ones (`check`, `test`, `lint`) need no secrets.
 
 **Changing a Wi-Fi password:** edit the secret in Bitwarden, then run
-`mise run plan` and `mise run apply`. The exception is `MyRouterFast-IoT`.
+`mise run plan` and `mise run apply`. The exception is `<SSID>-IoT`.
 Change its password in the UniFi UI, because tofu ignores that SSID after
 creation so it can never strip the PPSK key (the provider has no PPSK support).
 
@@ -171,14 +171,15 @@ less discovery/summary.txt                        # inventory with IDs (gitignor
 ./bin/tf plan -generate-config-out=existing.generated.tf
 python3 scripts/protect_generated.py existing.generated.tf
 mise run plan     # expect: N to import, 0 to add, 0 to change, 0 to destroy
-mise run apply
-git add existing_imports.tf existing.generated.tf discovered.auto.tfvars.json clients.auto.tfvars.json switch_ports.auto.tfvars.json
+mise run apply    # also backs up the generated site files to Drive (encrypted)
 ```
 
 The first `plan -generate-config-out` may print errors about the generated
 file. That's expected: the file is still written. Run the protect script, then
-plan again. Check that `existing.generated.tf` contains `REDACTED` and no
-plaintext passwords before committing.
+plan again. These generated files describe your network, so they're gitignored
+and never committed. `mise run apply` backs them up, together with the
+encrypted state, to the encrypted Drive remote. On another machine,
+`./bootstrap.sh` (or `mise run site:restore`) brings them back.
 
 ### Stage 1: networks
 
@@ -194,11 +195,11 @@ shows up in the Hotspot zone.
 ### Stage 3: SSIDs and DHCP reservations
 
 Check that `clients.auto.tfvars.json` has MACs for `haos` and `lutron`
-(from discover), then set `stage = 3`. If `MyRouterFast` already exists it is adopted. The plan will show
+(from discover), then set `stage = 3`. If `<SSID>` already exists it is adopted. The plan will show
 it moving to the Trusted network, so its clients reconnect and get 192.168.10.x
 addresses. Then:
 
-1. Add the Cameras PPSK in the UI: *WiFi → MyRouterFast-IoT → Private
+1. Add the Cameras PPSK in the UI: *WiFi → <SSID>-IoT → Private
    Pre-Shared Keys*, using `WIFI_PPSK_CAMERAS` from Bitwarden, on network
    Cameras.
 2. Move devices over a few at a time, starting with Home Assistant (it gets
@@ -208,7 +209,7 @@ addresses. Then:
 
 ### Stage 4: HomeBase port
 
-Set `homebase_port.switch_mac` and `port_number`. Run discover again with
+Set `homebase_port` (`switch_mac`, `port_number`) in `site.auto.tfvars`. Run discover again with
 `--homebase-switch-mac` so the switch's current port overrides are captured,
 then set `stage = 4`. The plan should show **only** the HomeBase port changing.
 After applying, restart the HomeBase. The jack must run directly to a UniFi
@@ -218,6 +219,30 @@ switch or UCG Fiber port, with no unmanaged switch in between.
 
 Leave the Proxmox host's switch port on the default *Allow All* profile (trunk).
 Make `vmbr0` VLAN-aware and give guests VLAN tag `50`.
+
+## Keeping the repo safe to publish
+
+The repo is written so it could be made public without exposing your network:
+
+* **In git:** only generic code and the network *plan* (VLAN numbers, subnet
+  scheme, firewall intent). No SSID name, MAC addresses, device names,
+  controller IDs, passwords or tokens.
+* **In Bitwarden:** every secret, plus the SSID name (`TF_VAR_ssid_base`).
+* **Gitignored, backed up encrypted to Drive:** the site files discovery
+  generates (`existing_imports.tf`, `existing.generated.tf`, `*.auto.tfvars.json`),
+  your own overrides in `site.auto.tfvars` (MACs, HomeBase switch, etc.), and
+  the OpenTofu state (already encrypted). Use `mise run site:backup` and
+  `mise run site:restore`. `mise run apply` backs up automatically.
+* **Enforced:** `mise run check:public` (part of CI) fails if a site file, a
+  real MAC address or a literal secret is ever tracked. CI runs with read-only
+  permissions, no secrets, and actions pinned to exact commits.
+
+Put per-device settings in `site.auto.tfvars`, not `terraform.tfvars`, for example:
+
+```hcl
+haos          = { zone = "iot", mac = "aa:bb:cc:dd:ee:ff" }
+homebase_port = { switch_mac = "aa:bb:cc:dd:ee:00", port_number = 5 }
+```
 
 ## Snapshots and restore
 
@@ -316,7 +341,10 @@ mismatch.
 |---|---|
 | `versions.tf` | provider pin, state encryption |
 | `providers.tf` | provider (credentials from env via `bws run`) |
-| `variables.tf`, `terraform.tfvars` | settings and rollout stage |
+| `variables.tf`, `terraform.tfvars` | settings and rollout stage (generic only) |
+| `site.auto.tfvars` | your device-specific overrides (gitignored) |
+| `scripts/site_sync.sh` | back up / restore gitignored site files and state to Drive |
+| `scripts/check_public_safe.py` | CI guard: nothing network-identifying or secret in git |
 | `networks.tf`, `zones.tf`, `policies.tf`, `wlans.tf`, `clients.tf`, `devices.tf` | the network plan |
 | `imports.tf` | adopts existing objects that match the plan |
 | `existing_imports.tf`, `existing.generated.tf` | generated at stage 0: everything else, read-only |

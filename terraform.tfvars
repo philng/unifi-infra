@@ -4,7 +4,9 @@
 # 2 zones + firewall, 3 SSIDs + reservations, 4 HomeBase port.
 stage = 0
 
-ssid_base = "MyRouterFast"
+# SSID name, MACs and anything else that identifies your network are NOT set
+# here: this repo is kept safe to publish. The SSID comes from Bitwarden
+# (TF_VAR_ssid_base); per-device overrides go in site.auto.tfvars (gitignored).
 
 # New networks are <lan_prefix>.<VLAN>.0/24 (Trusted = 192.168.10.0/24 ...).
 # discover.py sets lan_prefix from your current gateway's LAN, and networks
@@ -17,17 +19,13 @@ homelab = {
 
 haos = {
   zone = "iot" # gets host .10 of the IoT subnet (192.168.20.10)
-  # mac = "aa:bb:cc:dd:ee:ff"  # override; normally found by discover.py
 }
 
 # Fixed IPs via DHCP reservations. MACs are found automatically by
-# scripts/discover.py (clients.auto.tfvars.json); set mac here only to override.
+# scripts/discover.py (clients.auto.tfvars.json); override in site.auto.tfvars.
 lutron_bridge = {
   zone = "iot" # gets host .11 of the IoT subnet (192.168.20.11)
-  # mac  = "aa:bb:cc:dd:ee:ff"
 }
 
-homebase_port = {
-  # switch_mac  = "aa:bb:cc:dd:ee:ff"  # UniFi switch (or UCG Fiber) the HomeBase plugs into
-  # port_number = 5
-}
+# HomeBase switch port (stage 4): set homebase_port in site.auto.tfvars, e.g.
+#   homebase_port = { switch_mac = "aa:bb:cc:dd:ee:00", port_number = 5 }
