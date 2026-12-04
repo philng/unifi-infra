@@ -39,7 +39,7 @@ variable "ssid_base" {
 #   0  import existing config only (read-only, protected); create nothing
 #   1  create networks (VLANs) - no clients on them yet, safe
 #   2  zones + firewall policies
-#   3  SSIDs + DHCP reservations (HA at 10.0.20.10) - devices start moving
+#   3  SSIDs + DHCP reservations (HA and Caseta bridge) - devices start moving
 #   4  HomeBase switch port -> Cameras native VLAN (then restart the HomeBase)
 # ---------------------------------------------------------------------------
 variable "stage" {
@@ -59,6 +59,7 @@ variable "discovered" {
     zones              = optional(map(string), {})
     wlans              = optional(map(string), {})
     policies           = optional(map(string), {})
+    network_subnets    = optional(map(string), {})
     homebase_switch_id = optional(string)
   })
   default = {}
@@ -83,15 +84,30 @@ variable "builtin_zone_names" {
   }
 }
 
+variable "lan_prefix" {
+  description = <<-EOT
+    First two octets for new networks, taken from the current gateway's LAN.
+    Each network is <lan_prefix>.<VLAN id>.0/24, so with a 192.168.1.1 gateway
+    Trusted (VLAN 10) is 192.168.10.0/24 and the third octet always equals the
+    VLAN. discover.py sets this from the existing Default network; a network
+    that already exists keeps its current subnet.
+  EOT
+  type        = string
+  default     = "192.168"
+  validation {
+    condition     = can(regex("^\\d{1,3}\\.\\d{1,3}$", var.lan_prefix))
+    error_message = "lan_prefix must be two octets, e.g. 192.168 or 10.0."
+  }
+}
+
 variable "homelab" {
   description = "Homelab network for Proxmox guests. Proxmox host uplink must be a trunk (default 'Allow All' port profile) and guests tagged with this VLAN."
   type = object({
     vlan_id = number
-    subnet  = string
+    subnet  = optional(string) # default <lan_prefix>.<vlan_id>.0/24
   })
   default = {
     vlan_id = 50
-    subnet  = "10.0.50.0/24"
   }
 }
 
@@ -105,22 +121,19 @@ variable "homelab_mdns" {
 # Home Assistant and Lutron Caseta
 # ---------------------------------------------------------------------------
 variable "haos" {
-  description = "Home Assistant OS. zone is one of: internal, trusted, iot, cameras, homelab. mac (optional) creates a DHCP reservation for ip."
+  description = "Home Assistant OS. zone is one of: trusted, iot, cameras, homelab. ip defaults to host .10 of that zone's subnet and is pinned by a DHCP reservation."
   type = object({
-    ip   = string
-    zone = string
+    ip   = optional(string)
+    zone = optional(string, "iot")
     mac  = optional(string)
   })
-  default = {
-    ip   = "10.0.20.10"
-    zone = "iot"
-  }
+  default = {}
 }
 
 variable "lutron_bridge" {
   description = "Lutron Caseta Smart Bridge. ip is the fixed address its DHCP reservation pins. If it is in the same zone as HAOS no policy is needed (intra-zone traffic is allowed)."
   type = object({
-    ip    = optional(string, "10.0.20.11")
+    ip    = optional(string) # default: host .11 of the zone's subnet
     zone  = optional(string, "iot")
     mac   = optional(string)
     ports = optional(list(number), [8081, 8083]) # LEAP API (TLS) and pairing
