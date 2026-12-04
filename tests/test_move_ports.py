@@ -57,3 +57,17 @@ class Override(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Assignments(unittest.TestCase):
+    def test_file_wins_over_tofu_output(self):
+        import json
+        import tempfile
+        exp = {"device_assignments": {"AA:BB:CC:00:00:01": "Homelab"}}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"device_assignments": {"aa:bb:cc:00:00:01": "Default"}}, f)
+        try:
+            self.assertEqual(move_ports.assignments(exp, f.name), {"aa:bb:cc:00:00:01": "Default"})
+        finally:
+            os.remove(f.name)
+        self.assertEqual(move_ports.assignments(exp, "/nonexistent"), {"aa:bb:cc:00:00:01": "Homelab"})

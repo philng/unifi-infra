@@ -124,22 +124,22 @@ def with_tag(value, tag):
 
 def lxc_ip_fix(value, gateway, reserved_ip=None):
     """A container's fixed IP doesn't follow it to a new VLAN. Returns the ip/gw fields it
-    should have on the network whose gateway is `gateway` (e.g. 192.168.50.1/24), or None
-    if it's fine: DHCP, already right, or no gateway known."""
+    should have on the network whose gateway is `gateway` (e.g. 192.168.50.1/24): DHCP when
+    it has a reservation (DHCP hands that out) or its address isn't on that network. None
+    if it's fine: DHCP already, the reserved address, or no gateway known."""
     cur = nic_field(value, "ip")
     if not gateway or not cur or cur in ("dhcp", "manual"):
         return None
     gw = ipaddress.ip_interface(gateway)
-    if reserved_ip:
-        want = {"ip": f"{reserved_ip}/{gw.network.prefixlen}", "gw": str(gw.ip)}
-    else:
-        try:
-            inside = ipaddress.ip_interface(cur).ip in gw.network
-        except ValueError:
-            inside = False
-        want = {"ip": cur, "gw": nic_field(value, "gw")} if inside else {"ip": "dhcp", "gw": None}
-    have = {"ip": cur, "gw": nic_field(value, "gw")}
-    return None if want == have else want
+    try:
+        ip = ipaddress.ip_interface(cur).ip
+    except ValueError:
+        ip = None
+    if reserved_ip and str(ip) == reserved_ip and nic_field(value, "gw") == str(gw.ip):
+        return None  # already the reserved address, set by hand
+    if reserved_ip or ip not in gw.network:
+        return {"ip": "dhcp", "gw": None}  # DHCP hands out the reserved address, if any
+    return None
 
 
 def plan(guests, targets, vlans, bridges, default=None, gateways=None, reserved=None):
@@ -147,7 +147,7 @@ def plan(guests, targets, vlans, bridges, default=None, gateways=None, reserved=
     vlans: network name -> VLAN id (None = untagged); bridges: (node, name) -> vlan_aware;
     default: network for untagged NICs that have no target (None = leave them alone);
     gateways: network name -> gateway with prefix (e.g. 192.168.50.1/24); reserved: MAC -> IP.
-    Containers with a fixed IP get the reserved IP, or DHCP if theirs isn't on the network.
+    Containers with a wrong fixed IP are switched to DHCP (which hands out any reservation).
     Returns (nic_changes, bridges_to_enable, notes)."""
     gateways, reserved = gateways or {}, reserved or {}
     changes, enable, notes = [], set(), []
@@ -244,7 +244,7 @@ def main():
         name, _ = move_ports.network_for(ip, networks)
         if name:
             targets[mac.lower()] = name
-    targets.update({m.lower(): n for m, n in (exp.get("device_assignments") or {}).items()})
+    targets.update(move_ports.assignments(exp))
 
     px = Proxmox()
     guests, bridges = collect(px)

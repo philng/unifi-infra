@@ -45,6 +45,20 @@ def vm_hosts(clients):
             and not c.get("mac", "").lower().startswith(PROXMOX_OUI)}
 
 
+ASSIGNMENTS_FILE = os.path.join(os.path.dirname(__file__), "..", "device_assignments.auto.tfvars.json")
+
+
+def assignments(exp, path=ASSIGNMENTS_FILE):
+    """MAC -> network chosen in devices:assign. Read from its file, which is current as soon as
+    devices:assign saves it; `tofu output` only catches up after the next apply."""
+    try:
+        with open(path) as f:
+            saved = json.load(f).get("device_assignments") or {}
+    except (OSError, ValueError):
+        saved = exp.get("device_assignments") or {}
+    return {m.lower(): n for m, n in saved.items()}
+
+
 def network_for(ip, networks):
     """The (name, id) of the LAN network whose subnet contains ip."""
     for n in networks:
