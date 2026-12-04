@@ -4,6 +4,13 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Lets you start a run by hand from the Actions tab if GitHub ever drops a
+  # pull_request event.
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
