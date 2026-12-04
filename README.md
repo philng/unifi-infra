@@ -455,7 +455,28 @@ shared, built-in app. For the biggest speed-up, use your own Google app
 2. In Bitwarden Secrets Manager, add `RCLONE_CONFIG_GDRIVE_CLIENT_ID` and
    `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET` with those values, and delete
    `RCLONE_CONFIG_GDRIVE_TOKEN` (a sign-in only works with the app that made it).
-3. Run `./bootstrap.sh`. It signs in to Drive again with your app.
+3. Run `./bootstrap.sh`. It signs in to Drive again with your app, then run
+   `mise run backup:check` (bootstrap would otherwise skip the check for 7
+   days after the last pass).
+
+What to know when switching apps:
+
+* **Older backups become invisible to rclone.** The `drive.file` scope only
+  covers files made by the *same* app, so backups uploaded with rclone's
+  built-in app stay in your Drive but rclone can no longer list or restore
+  them. The first backup with your app creates a fresh `Backups/unifi-infra`
+  folder next to the old one. If you need something from the old one,
+  restore it before switching. Otherwise you can delete the old folder in
+  Drive once a new backup exists.
+* **Reusing the app across your homelab is fine.** One OAuth client can sign
+  in any number of rclone installs (VMs, containers): give each one the same
+  client ID and secret, and its own `rclone authorize drive` sign-in. They
+  share the project's Drive quota, which is far above home use. Because
+  `drive.file` access is per app, every install using it can see files the
+  others created, so give each its own folder and its own crypt password.
+  Keep the client ID and secret in Bitwarden; for this repo they must be in
+  this repo's Secrets Manager project (copy them in if you keep a shared
+  homelab project).
 
 To use a different rclone remote name, change `UNIFI_BACKUP_REMOTE` in
 `mise.toml` and the `RCLONE_CONFIG_<NAME>_*` keys to match.
