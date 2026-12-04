@@ -243,6 +243,7 @@ Each stage follows the same loop:
 mise run stage -- <n>   # stages 1-5 only: sets the stage in gitignored site.auto.tfvars
 mise run plan           # saves tfplan. Read it!
 mise run apply          # snapshots the controller first, then applies exactly that plan
+                        # (optional note for the snapshot's name: mise run apply -- "what this changes")
 mise run verify         # read-only check that the controller now matches the config
 ```
 
@@ -490,9 +491,20 @@ homebase_port = { switch_mac = "aa:bb:cc:dd:ee:00", port_number = 5 }
 
 `mise run apply` always runs `scripts/snapshot.py` first. If the snapshot
 fails, the apply doesn't run. Each snapshot goes in
-`snapshots/<UTC timestamp>/` (gitignored, because it contains Wi-Fi
-passwords) and holds:
+`snapshots/<UTC timestamp>-<description>/` (gitignored, because it contains Wi-Fi
+passwords). The description is your note, if you give one, or else the stage
+and what the saved plan changes:
 
+```sh
+mise run apply                                  # e.g. 20261204T190312Z-stage4-apply-2add-1chg
+mise run apply -- "Apple TV to Trusted"         # e.g. 20261204T190312Z-stage4-apple-tv-to-trusted
+mise run snapshot -- --note "before firmware"   # a snapshot without an apply
+```
+
+Each snapshot holds:
+
+* `note.txt`: the full note, the stage, the git commit, and every resource
+  the plan adds, changes, replaces or destroys.
 * `controller.unf`: a full UniFi Network backup made through the controller
   API. If your API key or admin account isn't allowed to make backups, the script stops and
   tells you to download one from the UniFi app into that folder, then rerun
@@ -514,14 +526,16 @@ mise run plan                   # shows what tofu would re-apply. Lower `stage` 
 ### Off-site backups (encrypted, Google Drive)
 
 Each snapshot is also uploaded to Google Drive through an rclone **crypt**
-remote. Files and names are encrypted on your machine before upload, so Drive
-only ever stores ciphertext. The crypt keys live in Bitwarden. If the remote
+remote. Contents are encrypted on your machine before upload, so Drive only
+ever stores ciphertext. File names stay readable (each snapshot's timestamp
+and description, with `.bin` added), so you can tell them apart in Drive. Don't
+put secrets in a note. The crypt keys live in Bitwarden. If the remote
 isn't set up, or Drive is unreachable, the upload prints a warning and the
 apply still runs, because the local snapshot already exists. Don't let a
 Drive hiccup stop a network change.
 
 **Where:** the Drive folder `Backups/unifi-infra`, which holds one encrypted
-archive per snapshot (`<timestamp>.tar.gz`) plus `site/` for the site files
+archive per snapshot (`<timestamp>-<description>.tar.gz`) plus `site/` for the site files
 and state (`site/<timestamp>.tar.gz` and `site/latest.tar.gz`). Each backup is
 a single file because Drive is slow per file, not per byte. To use
 another folder, change `UNIFI_BACKUP_DRIVE_PATH` in `mise.toml`, then move
@@ -541,6 +555,14 @@ The Google sign-in only covers files rclone created (scope `drive.file`).
 So if you already have your own `Backups` folder, rclone can't see it, and
 Drive shows a second `Backups` folder next to it. That's harmless. Choose
 another `UNIFI_BACKUP_DRIVE_PATH` if it bothers you.
+
+Backups made before names were readable show as scrambled names in Drive.
+`./bootstrap.sh` renames them, on Drive's side, without downloading anything;
+to do just that step:
+
+```sh
+mise run backup:names
+```
 
 **Setup:** `mise run secrets:setup` does all of it, including the Google
 sign-in. To check it, or to find out why it doesn't work:
@@ -625,8 +647,10 @@ To use a different rclone remote name, change `UNIFI_BACKUP_REMOTE` in
 
 ```sh
 mise run backup:list                          # snapshots on Drive
-mise run backup:restore -- 20261204T002441Z   # decrypts into snapshots/20261204T002441Z/
+mise run backup:restore -- 20261204T002441Z   # decrypts into snapshots/20261204T002441Z-<description>/
 ```
+
+The timestamp alone is enough; the restore prints the snapshot's `note.txt`.
 
 Then restore `controller.unf` as described above. On a fresh machine you only
 need mise and the Bitwarden access token: the Drive sign-in lives in Bitwarden
@@ -701,6 +725,8 @@ mismatch.
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/backup_move.sh` | moves Drive backups to the configured folder (`mise run backup:move`) |
 | `bin/backup-path-env` | points the crypt remote at `UNIFI_BACKUP_DRIVE_PATH` (used by `bin/tf-env`) |
+| `scripts/apply.sh` | snapshot, apply the saved plan, back up site files (`mise run apply`) |
+| `scripts/backup_names.sh` | gives older Drive backups readable names (`mise run backup:names`) |
 | `scripts/backup_restore.sh` | downloads and decrypts one snapshot (`mise run backup:restore`) |
 | `scripts/backup_check.sh` | diagnoses the Drive backup remote (`mise run backup:check`) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
