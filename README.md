@@ -259,8 +259,8 @@ the repo changed.
 stage. Set the highest stage you're ready for and run the same loop once; the
 plan includes everything from the earlier stages. Do the manual steps of each
 stage you skipped afterwards (stage 4: `mise run wifi:ppsk`, `mise run ports:move` for the Caséta bridge,
-and `mise run proxmox:tags` for the Home Assistant VM). Stage 5 needs `homebase_port` set first, so stop at 4 until
-you have it. The stop rule above still applies.
+and `mise run proxmox:tags` for the Home Assistant VM). Stage 5 (optional) needs `homebase_port` set first, so stop
+at 4 until you have it. The stop rule above still applies.
 
 ### Stage 0: import existing config (no changes to the network)
 
@@ -390,7 +390,7 @@ mise run devices:assign -- --all   # go through every device again
 
 It lists every connected device with its vendor, current network and whether
 it's wired, and suggests a network: the reservations in this config first,
-then by name and vendor (cameras → Cameras, smart-home gear and TVs → IoT,
+then by name and vendor (cameras → Cameras, smart locks, smart-home gear and TVs → IoT,
 servers and VMs → Homelab, phones and laptops → Trusted, UniFi gear stays on
 Default, anything unknown → IoT). Players your phone controls (Apple TV,
 HomePod, WiiM, Sonos, Chromecast) go on **Trusted**, not IoT: AirPlay, Cast and
@@ -405,7 +405,13 @@ switch port's native network set, with the same safety rules as
 `mise run ports:move`. Wi-Fi can't be assigned per device, so for those it
 tells you which Wi-Fi (or IoT key) to rejoin with.
 
-### Stage 5: HomeBase port
+### Stage 5: HomeBase port (optional)
+
+You can skip this stage if `mise run verify` already shows the HomeBase on
+Cameras: then `mise run devices:assign` has set its port, or it joined Wi-Fi
+with the Cameras key. Its cameras connect to the HomeBase, not to your network,
+so they need nothing. Stage 5 only makes a wired HomeBase's port part of the
+OpenTofu config, so a plan would show if someone changed it.
 
 Set `homebase_port` (`switch_mac`, `port_number`) in `site.auto.tfvars`. Run discover again with
 `--homebase-switch-mac` so the switch's current port overrides are captured

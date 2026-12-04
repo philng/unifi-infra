@@ -6,7 +6,7 @@
 
 For each connected client it shows the name, vendor, current network and
 whether it is wired, plus a suggested network (from this config's
-reservations, then the name and vendor: cameras -> Cameras, smart-home gear
+reservations, then the name and vendor: cameras -> Cameras, locks, smart-home gear
 and TVs -> IoT, players your phone controls (Apple TV, HomePod, WiiM, Sonos,
 Chromecast) -> Trusted, servers and VMs -> Homelab, phones and laptops ->
 Trusted, UniFi gear stays on Default, anything unknown -> IoT). Press Enter to accept
@@ -46,6 +46,8 @@ RULES = [
     # reflector doesn't carry), which the IoT -> Trusted block stops.
     ("Trusted", r"iphone|ipad|macbook|imac|pixel|galaxy|android|laptop|thinkpad|surface|apple ?tv|appletv|homepod"
                 r"|wiim|linkplay|sonos|chromecast"),
+    # Locks before cameras: Eufy and Ring make both, and a lock is plain IoT.
+    ("IoT", r"\block\b|smart ?lock|deadbolt|\blatch\b"),
     ("Cameras", r"camera|\bcam\b|doorbell|eufy|homebase|arlo|wyze|reolink|hikvision|dahua|amcrest|blink|\bring\b"),
     ("Homelab", r"proxmox|\bpve|truenas|\bnas\b|synology|qnap|server|docker|k3s|k8s|raspberry|\bpi\b|ubuntu|debian"
                 r"|unraid|homelab|\bvm\b|adguard|pi-?hole"),
