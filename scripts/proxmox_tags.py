@@ -244,7 +244,7 @@ def main():
         name, _ = move_ports.network_for(ip, networks)
         if name:
             targets[mac.lower()] = name
-    targets.update({m.lower(): n for m, n in (exp.get("device_assignments") or {}).items()})
+    targets.update(move_ports.assignments(exp))
 
     px = Proxmox()
     guests, bridges = collect(px)

@@ -16,7 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from unifi_api import Client  # noqa: E402  (shared read-only HTTP client)
-from move_ports import PROXMOX_OUI, vm_hosts  # noqa: E402
+from move_ports import PROXMOX_OUI, assignments, vm_hosts  # noqa: E402
 
 
 def main():
@@ -93,8 +93,9 @@ def main():
                              "itself, or an old lease: reboot it; for a Proxmox container, mise run proxmox:tags)")
 
     hosts = vm_hosts(sta)
-    if exp.get("device_assignments"):
-        for mac, net in sorted(exp["device_assignments"].items()):
+    assigned = assignments(exp)
+    if assigned:
+        for mac, net in sorted(assigned.items()):
             cl = clients.get(mac)
             if not cl:
                 continue  # not connected right now
@@ -110,7 +111,6 @@ def main():
                 notes.append(f"device {name} is on {got}, assigned {net}: rejoin it with the matching Wi-Fi or key")
 
     # Proxmox guests (Proxmox's own MAC prefix) left on Default sit next to the UniFi gear.
-    assigned = exp.get("device_assignments") or {}
     for cl in sta if "Homelab" in by_name else []:
         mac = cl.get("mac", "").lower()
         net = id_to_name.get(cl.get("network_id")) or cl.get("network")
