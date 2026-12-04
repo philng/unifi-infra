@@ -98,7 +98,14 @@ policies above stay correct. You don't need to look up the MACs:
 connections opened from the other side still get through.
 
 **mDNS reflector:** `multicast_dns = true` on Trusted and IoT (set
-`homelab_mdns = true` to add Homelab).
+`homelab_mdns = true` to add Homelab). The console may turn mDNS on for a
+network it creates; the next apply turns it off again where the plan says off.
+
+**Guest** is a normal ("corporate") network, because Zone-Based Firewall
+consoles save guest-type networks that way anyway (and changing the type would
+recreate the network). It is kept internet-only by the built-in **Hotspot**
+zone, which this repo puts Guest into at stage 3. Nothing can join Guest
+before that: its SSID comes at stage 4.
 
 ## How existing config is protected
 
@@ -298,9 +305,10 @@ Do it when a short interruption on those networks is fine, then
 ### Stage 3: zones and firewall
 
 `mise run stage -- 3`. Expect 4 custom zones and the `tofu:` policies, plus
-any network that had to wait for its VLAN at stage 1 (e.g. Cameras). Afterwards,
-check the zone matrix in *Settings → Security → Zone Matrix*. Make sure Guest
-shows up in the Hotspot zone.
+any network that had to wait for its VLAN at stage 1 (e.g. Cameras), and an
+**update in-place** of Guest's `firewall_zone_id` (it moves into Hotspot).
+Afterwards, `mise run verify` checks that Guest is in Hotspot; you can also see
+it in *Settings → Security → Zone Matrix*.
 
 ### Stage 4: SSIDs and DHCP reservations
 

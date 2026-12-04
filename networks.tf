@@ -17,13 +17,18 @@
 #
 # mDNS (the gateway's mDNS reflector) is enabled on Trusted and IoT so phones
 # can discover IoT devices across VLANs.
+#
+# Guest is a normal ("corporate") network: on Zone-Based Firewall consoles the
+# controller saves guest-purpose networks as corporate anyway, and purpose can
+# only change by recreating the network. What keeps Guest internet-only is the
+# built-in Hotspot zone, which Guest is pinned to from stage 3.
 # ---------------------------------------------------------------------------
 locals {
   network_defs = {
     trusted = { name = "Trusted", vlan_id = 10, purpose = "corporate", mdns = true, subnet = null }
     iot     = { name = "IoT", vlan_id = 20, purpose = "corporate", mdns = true, subnet = null }
     cameras = { name = "Cameras", vlan_id = 30, purpose = "corporate", mdns = false, subnet = null }
-    guest   = { name = "Guest", vlan_id = 40, purpose = "guest", mdns = false, subnet = null }
+    guest   = { name = "Guest", vlan_id = 40, purpose = "corporate", mdns = false, subnet = null }
     homelab = { name = "Homelab", vlan_id = var.homelab.vlan_id, purpose = "corporate", mdns = var.homelab_mdns, subnet = var.homelab.subnet }
   }
 
@@ -79,8 +84,10 @@ resource "unifi_network" "this" {
   multicast_dns = each.value.mdns
   igmp_snooping = true
 
-  # Zone membership is managed from the zone side (zones.tf), so
-  # firewall_zone_id is deliberately left unset here.
+  # Zone membership of our custom zones is managed from the zone side
+  # (zones.tf). Guest goes into the built-in Hotspot zone, which isn't managed,
+  # so it is pinned here. Unset (null) leaves the controller's choice alone.
+  firewall_zone_id = each.key == "guest" && var.stage >= 3 ? data.unifi_firewall_zone.builtin["hotspot"].id : null
 
   lifecycle {
     prevent_destroy = true
