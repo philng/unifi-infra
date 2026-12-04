@@ -54,7 +54,22 @@ def own_ip(controller_url):
 
 
 def plan(reservations, clients, devices, networks, admin_ip):
-    """Returns (changes, notes). A change is (device, port_idx, net_name, net_id, label)."""
+    """Returns (changes, notes) for reservations (MAC -> reserved IP)."""
+    targets = {}
+    notes = []
+    for mac, ip in sorted(reservations.items()):
+        name, nid = network_for(ip, networks)
+        if nid:
+            targets[mac] = (name, nid)
+        else:
+            notes.append(f"{mac}: no network contains {ip}, skipped")
+    changes, more = plan_targets(targets, clients, devices, admin_ip)
+    return changes, notes + more
+
+
+def plan_targets(targets, clients, devices, admin_ip):
+    """targets: MAC -> (network name, network id). Returns (changes, notes).
+    A change is (device, port_idx, net_name, net_id, label)."""
     by_mac = {c.get("mac", "").lower(): c for c in clients}
     dev_by_mac = {d.get("mac", "").lower(): d for d in devices}
     port_users = {}
@@ -65,13 +80,9 @@ def plan(reservations, clients, devices, networks, admin_ip):
     admin_port = (admin.get("sw_mac", "").lower(), admin.get("sw_port")) if admin and admin.get("is_wired") else None
 
     changes, notes = [], []
-    for mac, ip in sorted(reservations.items()):
+    for mac, (net_name, net_id) in sorted(targets.items()):
         c = by_mac.get(mac.lower())
-        label = (c or {}).get("hostname") or (c or {}).get("name") or mac
-        net_name, net_id = network_for(ip, networks)
-        if not net_id:
-            notes.append(f"{label}: no network contains {ip}, skipped")
-            continue
+        label = (c or {}).get("name") or (c or {}).get("hostname") or mac
         if not c:
             notes.append(f"{label}: not connected right now, skipped (rerun when it is)")
             continue
@@ -133,16 +144,33 @@ def main():
     if not changes:
         print("Nothing to change.")
         return
-    if not a.yes:
-        try:
-            with open("/dev/tty") as tty:
-                print("Apply? The device(s) drop off for a moment. [y/N] ", end="", flush=True)
-                if not tty.readline().strip().lower().startswith("y"):
-                    sys.exit("Nothing changed.")
-        except OSError:
-            sys.exit("Rerun with --yes to apply (no terminal to ask on).")
+    if not a.yes and not confirm("Apply? The device(s) drop off for a moment."):
+        sys.exit("Nothing changed.")
+    apply_changes(c, changes)
+
+
+def ask(prompt):
+    """Read an answer from the terminal (stdin may be a pipe). None if there is no terminal."""
+    try:
+        with open("/dev/tty") as tty:
+            print(prompt, end="", flush=True)
+            return tty.readline().strip()
+    except OSError:
+        return None
+
+
+def confirm(question):
+    answer = ask(f"{question} [y/N] ")
+    if answer is None:
+        sys.exit("No terminal to ask on: rerun with --yes to apply.")
+    return answer.lower().startswith("y")
+
+
+def apply_changes(c, changes):
+    # Several ports on one switch: apply them one after another on fresh device data.
     for dev, port, net, net_id, label in changes:
-        c.put(f"{c.v1}/rest/device/{dev['_id']}", {"port_overrides": with_override(dev, port, net_id, label)})
+        fresh = next((d for d in c.get(c.v1 + "/stat/device") if d["_id"] == dev["_id"]), dev)
+        c.put(f"{c.v1}/rest/device/{dev['_id']}", {"port_overrides": with_override(fresh, port, net_id, label)})
         print(f"  done  {label} -> {net}")
     print("\nPower-cycle any device that doesn't pick up its new address within a minute, "
           "then run `mise run verify`.")
