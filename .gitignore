@@ -3,6 +3,7 @@
 *.tfstate
 *.tfstate.*
 *.tfplan
+tfplan
 crash.log
 .terraform.tfstate.lock.info
 
@@ -14,3 +15,6 @@ discovery/
 __pycache__/
 # Generated from an offline mirror here (linux only); run `tofu init` on your machine and commit the real one.
 .terraform.lock.hcl
+
+# Pre-apply controller snapshots (contain Wi-Fi passwords)
+snapshots/
