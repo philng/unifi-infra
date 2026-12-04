@@ -5,4 +5,4 @@
 # Secrets never touch disk.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-exec "$here/bws-creds" sh -c 'exec bws run --project-id "$BWS_PROJECT_ID" -- "$@"' bws-run "$@"
+exec "$here/bws-creds" sh -c 'exec bws run --project-id "$BWS_PROJECT_ID" -- "$0" "$@"' "$here/backup-path-env" "$@"

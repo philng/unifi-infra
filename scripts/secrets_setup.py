@@ -168,7 +168,7 @@ def main():
     ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_SCOPE", lambda: "drive.file", "rclone Drive remote")
     ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_TOKEN", drive_token, "rclone Drive OAuth token")
     ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_TYPE", lambda: "crypt", "rclone crypt remote")
-    ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_REMOTE", lambda: f"{DRIVE_REMOTE.lower()}:unifi-backups", "Drive folder")
+    # The Drive folder is plain config (UNIFI_BACKUP_DRIVE_PATH in mise.toml), set by bin/backup-path-env.
     ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_PASSWORD", lambda: obscure(pw), "rclone-obscured UNIFI_BACKUP_PASSWORD")
     ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_PASSWORD2", lambda: obscure(salt), "rclone-obscured UNIFI_BACKUP_SALT")
 

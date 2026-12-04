@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Runs inside `bws run` (see bin/tf-env): points the encrypted backup remote at
+# gdrive:$UNIFI_BACKUP_DRIVE_PATH (mise.toml, default Backups/unifi-infra).
+# The folder is plain config, not a secret, so it isn't kept in Bitwarden. An
+# older setup stored it there as RCLONE_CONFIG_<REMOTE>_REMOTE; that value is
+# passed on as UNIFI_BACKUP_LEGACY_TARGET so `mise run backup:move` can move it.
+set -euo pipefail
+r=$(printf '%s' "${UNIFI_BACKUP_REMOTE:-unifibackup}" | tr '[:lower:]-' '[:upper:]_')
+var="RCLONE_CONFIG_${r}_REMOTE"
+export UNIFI_BACKUP_LEGACY_TARGET="${!var:-}"
+export UNIFI_BACKUP_TARGET="gdrive:${UNIFI_BACKUP_DRIVE_PATH:-Backups/unifi-infra}"
+export "$var=$UNIFI_BACKUP_TARGET"
+exec "$@"
