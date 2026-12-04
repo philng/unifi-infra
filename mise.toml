@@ -44,9 +44,9 @@ depends = ["init"]
 run = "tofu validate"
 
 [tasks.test]
-description = "Offline plan tests against a mocked UniFi provider"
+description = "Offline tests: tofu plan tests (mocked provider) + Python script tests"
 depends = ["init"]
-run = "tofu test"
+run = ["tofu test", "python3 -I -m unittest discover -s tests -p 'test_*.py'"]
 
 [tasks."check:public"]
 description = "Fail if anything network-identifying or secret is tracked in git"
