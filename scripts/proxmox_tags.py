@@ -3,13 +3,18 @@
 
     mise run proxmox:tags            # shows what it would change, asks first
     mise run proxmox:tags -- --yes   # no questions (also reboots changed guests)
+    mise run proxmox:tags -- --default-network none   # leave unassigned guests alone
 
 Guests that share the Proxmox host's switch port can't be moved by switch port
 (`mise run ports:move` skips them). Instead, each guest NIC (VM or container)
 gets the VLAN tag of its network, matched by MAC:
   * the network chosen in `mise run devices:assign` (device_assignments), else
-  * the network of its DHCP reservation in this config (Home Assistant, AdGuard).
-Default means no tag. Guests with neither are left alone, and so is the host.
+  * the network of its DHCP reservation in this config (Home Assistant, AdGuard), else
+  * Homelab (--default-network), but only for NICs with no tag yet, so a new VM
+    doesn't stay on Default next to your UniFi gear. A tag you set by hand on an
+    unassigned guest is left alone.
+Default means no tag: choose Default in devices:assign to keep a guest there.
+The host itself is never changed.
 
 If a guest needs a tag and its bridge isn't VLAN-aware yet, the bridge is made
 VLAN-aware first. That briefly reloads the host's networking; the host keeps
@@ -112,23 +117,26 @@ def with_tag(value, tag):
     return ",".join(parts)
 
 
-def plan(guests, targets, vlans, bridges):
+def plan(guests, targets, vlans, bridges, default=None):
     """guests: [{node, kind, vmid, name, status, nics: {netN: str}}]; targets: MAC -> network name;
-    vlans: network name -> VLAN id (None = untagged); bridges: (node, name) -> vlan_aware.
+    vlans: network name -> VLAN id (None = untagged); bridges: (node, name) -> vlan_aware;
+    default: network for untagged NICs that have no target (None = leave them alone).
     Returns (nic_changes, bridges_to_enable, notes)."""
     changes, enable, notes = [], set(), []
     for g in guests:
         for key, value in sorted(g["nics"].items()):
             mac = nic_mac(value)
-            net = targets.get(mac)
+            have = nic_field(value, "tag")
+            have = int(have) if have and have.isdigit() else None
+            net, why = targets.get(mac), ""
+            if not net and default and have is None:
+                net, why = default, " (default for unassigned guests)"
             if not net:
                 continue
             if net not in vlans:
                 notes.append(f"{g['name']} {key}: network {net} not found on the controller, skipped")
                 continue
             want = vlans[net]
-            have = nic_field(value, "tag")
-            have = int(have) if have and have.isdigit() else None
             if have == want:
                 notes.append(f"{g['name']} {key}: already on {net}")
                 continue
@@ -136,7 +144,7 @@ def plan(guests, targets, vlans, bridges):
             if want is not None and not bridges.get((g["node"], bridge), False):
                 enable.add((g["node"], bridge))
             changes.append({"guest": g, "key": key, "value": with_tag(value, want), "net": net, "tag": want,
-                            "bridge": bridge})
+                            "bridge": bridge, "why": why})
     return changes, sorted(enable), notes
 
 
@@ -183,6 +191,8 @@ def enable_vlan_aware(px, node, bridge):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--yes", action="store_true", help="apply and reboot changed guests without asking")
+    ap.add_argument("--default-network", default="Homelab",
+                    help="network for untagged guests with no assignment ('none' = leave them alone)")
     a = ap.parse_args()
     exp = json.load(sys.stdin)
 
@@ -203,7 +213,8 @@ def main():
 
     px = Proxmox()
     guests, bridges = collect(px)
-    changes, enable, notes = plan(guests, targets, vlans, bridges)
+    default = None if a.default_network.lower() == "none" else a.default_network
+    changes, enable, notes = plan(guests, targets, vlans, bridges, default)
     for n in notes:
         print(f"  skip  {n}")
     for node, bridge in enable:
@@ -211,7 +222,7 @@ def main():
     for ch in changes:
         g = ch["guest"]
         tag = f"tag {ch['tag']}" if ch["tag"] is not None else "no tag"
-        print(f"  tag   {g['name']} ({g['kind']} {g['vmid']}) {ch['key']} -> {ch['net']} ({tag})")
+        print(f"  tag   {g['name']} ({g['kind']} {g['vmid']}) {ch['key']} -> {ch['net']} ({tag}){ch.get('why', '')}")
     if not changes:
         print("Nothing to change.")
         return

@@ -428,8 +428,13 @@ The host itself stays untagged on Default. Guests get a VLAN tag per network
    e.g. `https://<proxmox-host>:8006`, the token ID and the secret).
 3. **Tag the guests:** `mise run proxmox:tags`. Each guest NIC is matched by
    MAC to the network you picked in `mise run devices:assign`, or to its
-   reservation here (Home Assistant → IoT, AdGuard → Homelab); guests with
-   neither are left alone. It shows the changes and asks first. If `vmbr0`
+   reservation here (Home Assistant → IoT, AdGuard → Homelab). Guests with
+   neither, and no VLAN tag yet, go on **Homelab**, so a new VM doesn't stay on
+   Default next to your UniFi gear. To keep a guest on Default, choose Default
+   for it in `mise run devices:assign`. A tag you set by hand is left alone, and
+   `mise run proxmox:tags -- --default-network none` skips unassigned guests.
+   `mise run verify` fails for any Proxmox guest still on Default that you
+   didn't choose Default for. It shows the changes and asks first. If `vmbr0`
    isn't VLAN-aware yet it makes it so (the host's networking reloads for a few
    seconds and keeps its address), sets the tags, then offers to reboot the
    changed guests so they get an address on the new network. Rerunning it is

@@ -5,7 +5,8 @@ Reads `tofu output -json expected` on stdin and compares it with the
 controller using GET requests only (it never changes anything):
 networks (VLAN, subnet, mDNS), zone membership, `tofu:` policies being
 present and enabled, SSID -> network mapping, DHCP reservations and the
-HomeBase port's native VLAN. Exits non-zero on any mismatch.
+HomeBase port's native VLAN, and Proxmox guests left on Default. Exits non-zero
+on any mismatch.
 
     mise run verify          # or: ./bin/tf output -json expected | ./bin/tf-env python3 scripts/verify.py
 """
@@ -15,6 +16,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from unifi_api import Client  # noqa: E402  (shared read-only HTTP client)
+
+PROXMOX_OUI = "bc:24:11:"  # MAC prefix Proxmox gives new VM and container NICs
 
 
 def main():
@@ -89,6 +92,16 @@ def main():
                 check(got == net, f"device {name} on {net} (got {got}; mise run devices:assign moves its port)")
             elif got != net:
                 notes.append(f"device {name} is on {got}, assigned {net}: rejoin it with the matching Wi-Fi or key")
+
+    # Proxmox guests (Proxmox's own MAC prefix) left on Default sit next to the UniFi gear.
+    assigned = exp.get("device_assignments") or {}
+    for cl in c.get(v1 + "/stat/sta") if "Homelab" in by_name else []:
+        mac = cl.get("mac", "").lower()
+        net = id_to_name.get(cl.get("network_id")) or cl.get("network")
+        if mac.startswith(PROXMOX_OUI) and net == "Default" and assigned.get(mac) != "Default":
+            name = cl.get("name") or cl.get("hostname") or mac
+            check(False, f"Proxmox guest {name} is on Default (mise run proxmox:tags moves it to Homelab; "
+                         "choose Default in mise run devices:assign to keep it there)")
 
     hb = exp.get("homebase_port")
     if hb:

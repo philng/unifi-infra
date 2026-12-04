@@ -45,6 +45,17 @@ class Plan(unittest.TestCase):
         self.assertEqual(enable, [])
         self.assertIn("already on IoT", notes[0])
 
+    def test_unassigned_guests_default_to_homelab(self):
+        guests = [guest("new", "virtio=AA:BB:CC:00:00:99,bridge=vmbr0"),
+                  guest("manual", "virtio=AA:BB:CC:00:00:98,bridge=vmbr0,tag=30"),
+                  guest("kept", "virtio=AA:BB:CC:00:00:97,bridge=vmbr0")]
+        targets = {"aa:bb:cc:00:00:97": "Default"}  # chosen in devices:assign: stays untagged
+        changes, _, _ = pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): True}, default="Homelab")
+        self.assertEqual([(c["guest"]["name"], c["tag"]) for c in changes], [("new", 50)])
+        self.assertIn("default", changes[0]["why"])
+        # Without a default, unassigned guests are left alone.
+        self.assertEqual(pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): True})[0], [])
+
 
 class Bridge(unittest.TestCase):
     def test_update_body(self):
