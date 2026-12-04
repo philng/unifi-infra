@@ -2,6 +2,8 @@
 
 # Rollout stage, raise one step at a time: 0 import only, 1 networks,
 # 2 zones + firewall, 3 SSIDs + reservations, 4 HomeBase port.
+# Don't edit it here: `mise run stage -- <n>` sets it in the gitignored
+# site.auto.tfvars, which overrides this default.
 stage = 0
 
 # SSID name, MACs and anything else that identifies your network are NOT set

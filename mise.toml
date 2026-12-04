@@ -6,6 +6,7 @@ opentofu = "1.10.7"
 "aqua:bitwarden/sdk-sm" = "2.0.0" # bws, Bitwarden Secrets Manager CLI
 tflint = "0.59.1"
 rclone = "1.71.2" # encrypted off-site copy of pre-apply snapshots
+"aqua:bitwarden/clients" = "2025.11.0" # bw, Bitwarden password manager CLI (secrets:escrow)
 python = "3.12"
 
 [env]
@@ -34,7 +35,7 @@ description = "tflint + Python syntax check"
 run = [
   "tflint --init",
   "tflint --format compact",
-  "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/check_public_safe.py",
+  "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/secrets_escrow.py scripts/set_stage.py scripts/check_public_safe.py",
   "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds scripts/site_sync.sh",
 ]
 
@@ -61,6 +62,14 @@ depends = ["check:fmt", "check:public", "lint", "validate", "test"]
 [tasks."secrets:setup"]
 description = "Create all missing Bitwarden secrets (generates, prompts, Drive sign-in); never overwrites"
 run = "./bin/bws-creds python3 scripts/secrets_setup.py"
+
+[tasks."secrets:escrow"]
+description = "Copy the recovery keys into your personal Bitwarden vault (one secure note, via bw); idempotent"
+run = "./bin/bws-creds python3 scripts/secrets_escrow.py"
+
+[tasks.stage]
+description = "Set the rollout stage (0-4) in gitignored site.auto.tfvars: mise run stage -- 1"
+run = "python3 scripts/set_stage.py"
 
 [tasks.discover]
 description = "Read-only controller inventory; writes the import/adoption files"

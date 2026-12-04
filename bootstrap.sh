@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# One-command setup. Safe to rerun: every step skips itself when already done.
-#   ./bootstrap.sh
+# One-command setup, and the single entry point (README: Quick start).
+# Safe to rerun: every step skips itself when already done.
+#   git pull && ./bootstrap.sh
 # Prereqs (manual, once): a Bitwarden Secrets Manager project + machine account
-# token (read & write), and a UniFi API key. Nothing here changes the network:
-# it stops after showing the stage-0 (import-only) plan for you to review.
+# token (read & write), and a UniFi API key or local admin login. Nothing here
+# changes the network: it stops after showing the plan for you to review.
 set -euo pipefail
 cd "$(dirname "$0")"
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -25,7 +26,7 @@ for name in BWS_ACCESS_TOKEN BWS_PROJECT_ID; do
   fi
 done
 
-step "Secrets (creates only missing ones)"
+step "Secrets (creates only missing ones; offers to copy recovery keys to your vault)"
 mise run secrets:setup
 
 step "OpenTofu init"
@@ -52,5 +53,5 @@ fi
 mise run plan
 
 step "Done"
-echo "Review the plan above. It should only import (0 to add/change/destroy)."
-echo "Then: mise run apply && mise run verify   (README: Rollout for the next stages)"
+echo "Review the plan above (at stage 0 it must only import: 0 to add/change/destroy)."
+echo "Then: mise run apply, then mise run verify. Next stages: README, Rollout."

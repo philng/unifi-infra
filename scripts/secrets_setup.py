@@ -175,9 +175,27 @@ def main():
     verb = "Would create" if a.dry_run else "Created"
     print(f"\n{verb} {len(created)}: {', '.join(created) or 'nothing'}")
     print(f"Already present, left untouched: {len(kept)}")
-    if created and not a.dry_run:
-        print("\nAlso copy TF_VAR_state_passphrase, UNIFI_BACKUP_PASSWORD and UNIFI_BACKUP_SALT into your "
-              "personal Bitwarden vault: without them you can't read state or Drive backups.")
+    if not a.dry_run:
+        offer_escrow(values)
+
+
+def offer_escrow(values):
+    """Offer to copy the recovery keys into the personal vault (secrets:escrow)."""
+    import secrets_escrow
+    keys = {k: values.get(k) for k in secrets_escrow.KEYS}
+    if all(keys.values()) and secrets_escrow.escrow_current(keys):
+        return
+    print("\nRecovery keys (TF_VAR_state_passphrase, UNIFI_BACKUP_PASSWORD, UNIFI_BACKUP_SALT) are not yet "
+          "copied to your personal Bitwarden vault. Without them you can't read state or Drive backups "
+          "if the Secrets Manager project is ever lost.")
+    if not sys.stdin.isatty():
+        print("Run `mise run secrets:escrow` to copy them.")
+        return
+    if ask("Copy them now with the Bitwarden CLI? (y/n)", "y").lower().startswith("y"):
+        if subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "secrets_escrow.py")]).returncode:
+            print("Escrow didn't finish. Secrets Manager is unaffected; rerun `mise run secrets:escrow` later.")
+    else:
+        print("Skipped. Run `mise run secrets:escrow` whenever you're ready.")
 
 
 if __name__ == "__main__":

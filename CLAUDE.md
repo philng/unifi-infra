@@ -16,3 +16,8 @@
   stay read-only (`ignore_changes = all`) unless deliberately adopted.
 - CI stays least-privilege: `permissions: contents: read`, no secrets,
   third-party actions pinned to full commit SHAs.
+- **The README is the single source of truth for the owner.** Every command or
+  instruction given to the owner (in chat, PRs, or script output) must match
+  the README exactly. If the steps change, update the README (and
+  `bootstrap.sh` / `mise.toml` to match) first, then quote it. `./bootstrap.sh`
+  is the one entry point for setup and must stay safe to rerun.
