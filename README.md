@@ -94,8 +94,9 @@ policies above stay correct. You don't need to look up the MACs:
 `caseta…`) and writes them to `clients.auto.tfvars.json`. If it can't find one
 (or finds several), it says so; then set `mac` in `site.auto.tfvars` (gitignored).
 
-"Block new connections" matches only `NEW`/`INVALID` states, so replies to
-connections opened from the other side still get through.
+"Block new connections" is two policies per zone pair: `tofu: <a>-to-<b>-replies`
+allows return traffic only, and `tofu: <a>-to-<b>` after it blocks the rest. So
+replies to connections opened from the other side still get through.
 
 **mDNS reflector:** `multicast_dns = true` on Trusted and IoT (set
 `homelab_mdns = true` to add Homelab). The setting is sent when a network is
@@ -314,6 +315,12 @@ any network that had to wait for its VLAN at stage 1 (e.g. Cameras), and an
 **update in-place** of Guest's `firewall_zone_id` (it moves into Hotspot).
 Afterwards, `mise run verify` checks that Guest is in Hotspot; you can also see
 it in *Settings → Security → Zone Matrix*.
+
+If an earlier stage 3 apply stopped with `Provider produced inconsistent result
+… connection_states` or `respond traffic not allowed`, just run `git pull`,
+then `mise run plan` and `mise run apply` again. The plan replaces the `tofu:`
+block policies it marks `tainted` and creates whatever is missing; nothing
+else needs cleaning up by hand.
 
 ### Stage 4: SSIDs and DHCP reservations
 
