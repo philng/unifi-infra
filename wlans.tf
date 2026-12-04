@@ -3,8 +3,9 @@
 #   "<ssid_base>"        -> Trusted, WPA2/WPA3 transition, visible
 #   "<ssid_base>-IoT"    -> IoT, WPA2. The plan wants a second password (PPSK) that
 #                   lands clients on Cameras. The provider has no PPSK support,
-#                   so add that key in the UniFi UI after the SSID exists; this
-#                   resource then ignores all changes so it can never strip it.
+#                   so `mise run wifi:ppsk` (scripts/wlan_ppsk.py) sets it through
+#                   the API after the SSID exists; this resource then ignores
+#                   all changes so it can never strip it.
 #   "<ssid_base>-Guest"  -> Guest, client isolation on
 # Passphrases come from Bitwarden, one secret each (TF_VAR_wifi_passphrase_*).
 # ---------------------------------------------------------------------------
@@ -57,7 +58,7 @@ resource "unifi_wlan" "home_iot" {
 
   lifecycle {
     prevent_destroy = true
-    # The Cameras PPSK key is added in the UI (no provider support). Ignore
+    # The Cameras PPSK key is set by `mise run wifi:ppsk` (no provider support). Ignore
     # all drift so an update can never send a WLAN object without it.
     ignore_changes = all
   }

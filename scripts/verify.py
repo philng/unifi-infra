@@ -62,6 +62,10 @@ def main():
         for ssid, net in exp["wlans"].items():
             w = wl.get(ssid)
             check(w is not None and id_to_name.get(w.get("networkconf_id")) == net, f"SSID {ssid} -> {net}")
+            if w is not None and ssid.endswith("-IoT") and "Cameras" in by_name:
+                ppsk = {id_to_name.get(k.get("networkconf_id")) for k in w.get("private_preshared_keys") or []}
+                check(bool(w.get("private_preshared_keys_enabled")) and "Cameras" in ppsk,
+                      f"SSID {ssid} has a Cameras key (if not: mise run wifi:ppsk)")
 
     if exp.get("reservations"):
         users = {u.get("mac", "").lower(): u for u in c.get(v1 + "/rest/user")}
