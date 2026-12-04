@@ -14,7 +14,7 @@
 
 It never writes to the controller: only HTTP GETs are issued.
 
-Env: UNIFI_API (e.g. https://192.168.1.1), UNIFI_API_KEY, optional UNIFI_SITE,
+Env: UNIFI_API (e.g. https://192.168.1.1), UNIFI_API_KEY or UNIFI_USERNAME/PASSWORD, optional UNIFI_SITE,
 UNIFI_INSECURE=true. Run it through `bws run` so the key never touches disk:
     ./bin/tf-env python3 scripts/discover.py [--homebase-switch-mac aa:bb:..]
 """
@@ -22,25 +22,15 @@ import argparse
 import json
 import os
 import re
-import ssl
 import sys
-import urllib.request
+
+sys.path.insert(0, os.path.dirname(__file__))
+from unifi_api import Client  # noqa: E402
 
 BUILTIN_ZONES = {"internal", "external", "gateway", "vpn", "hotspot", "dmz"}
 PLAN_VLANS = {10: "trusted", 20: "iot", 30: "cameras", 40: "guest"}
 CUSTOM_ZONES = {"Trusted": "trusted", "IoT": "iot", "Cameras": "cameras", "Homelab": "homelab"}
 SKIP_NETWORK_PURPOSES = {"wan", "remote-user-vpn", "site-vpn", "vpn-client", "vpn-server"}
-
-
-def get(base, key, path, insecure):
-    ctx = ssl.create_default_context()
-    if insecure:
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-    req = urllib.request.Request(base + path, headers={"X-API-KEY": key, "Accept": "application/json"})
-    with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
-        body = json.load(r)
-    return body["data"] if isinstance(body, dict) and "data" in body else body
 
 
 def slug(name, used):
@@ -65,24 +55,17 @@ def main():
     ap.add_argument("--out-dir", default=os.path.join(os.path.dirname(__file__), ".."))
     a = ap.parse_args()
 
-    api = os.environ.get("UNIFI_API", "").rstrip("/")
-    key = os.environ.get("UNIFI_API_KEY")
-    site = os.environ.get("UNIFI_SITE", "default")
-    insecure = os.environ.get("UNIFI_INSECURE", "").lower() in ("1", "true", "yes")
-    if not api or not key:
-        sys.exit("UNIFI_API and UNIFI_API_KEY must be set (run via ./bin/tf-env).")
+    c = Client()
 
-    base = api + "/proxy/network"
-    v1 = f"/api/s/{site}"
-    v2 = f"/v2/api/site/{site}"
+    v1, v2 = c.v1, c.v2
 
-    networks = get(base, key, v1 + "/rest/networkconf", insecure)
-    wlans = get(base, key, v1 + "/rest/wlanconf", insecure)
-    devices = get(base, key, v1 + "/stat/device", insecure)
-    clients = get(base, key, v1 + "/rest/user", insecure)  # known clients, online or not
+    networks = c.get(v1 + "/rest/networkconf")
+    wlans = c.get(v1 + "/rest/wlanconf")
+    devices = c.get(v1 + "/stat/device")
+    clients = c.get(v1 + "/rest/user")  # known clients, online or not
     try:
-        zones = get(base, key, v2 + "/firewall/zone", insecure)
-        policies = get(base, key, v2 + "/firewall-policies", insecure)
+        zones = c.get(v2 + "/firewall/zone")
+        policies = c.get(v2 + "/firewall-policies")
     except Exception as e:  # ZBF not enabled yet
         print(f"warning: could not read zone-based firewall ({e}); is ZBF enabled?", file=sys.stderr)
         zones, policies = [], []

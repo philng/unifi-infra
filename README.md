@@ -14,8 +14,9 @@ git clone https://github.com/philng/unifi-infra && cd unifi-infra
 
 Before running it you need two things, created by hand because no CLI can
 make them: a Bitwarden Secrets Manager **project** with a **machine account
-access token** (read & write), and a UniFi **API key** (*Settings → Control
-Plane → Integrations*). `bootstrap.sh` then does the rest, skipping any step
+access token** (read & write), and UniFi credentials: an **API key**
+(*Settings → Control Plane → Integrations*) or, if your console doesn't offer
+one, a **local admin account** (see [UniFi access](#unifi-access)). `bootstrap.sh` then does the rest, skipping any step
 that's already done, so it's safe to rerun:
 
 1. Installs mise if it's missing, then the pinned tools (`mise install`).
@@ -106,10 +107,10 @@ connections opened from the other side still get through.
 ## One-time setup
 
 Only the first two steps are manual. Bitwarden can't create machine accounts
-from the CLI, and the UniFi API key comes from the console.
+from the CLI, and UniFi credentials come from the console.
 
-1. **UniFi:** Network 9.0.108 or later with Zone-Based Firewall migrated. Create
-   an API key under *Settings → Control Plane → Integrations*.
+1. **UniFi:** Network 9.0.108 or later with Zone-Based Firewall migrated, and
+   one way to log in (see [UniFi access](#unifi-access)).
 2. **Bitwarden Secrets Manager** (web app): create a project (e.g.
    `unifi-infra`) and a machine account with **read & write** access to it,
    then create an access token for that account.
@@ -120,6 +121,25 @@ from the CLI, and the UniFi API key comes from the console.
    ./bootstrap.sh                # or by hand: mise install, then mise run secrets:setup
    ```
 
+### UniFi access
+
+Use **one** of these. Every tool (the provider, `discover`, `snapshot`,
+`verify`) picks up whichever is in Bitwarden.
+
+* **API key (preferred):** open the **Network** app on the console (not
+  unifi.ui.com's *Site Manager*, whose keys are for the cloud API and won't
+  work), then *Settings → Control Plane → Integrations → Create API Key*.
+  Needs UniFi Network 9.0.108 or later; if *Integrations* is missing, update
+  the Network app first. Sign in as the Owner or a Super Admin. The key is
+  shown only once, so paste it straight into `mise run secrets:setup`.
+* **Local admin account:** if there's no API key option, the console **Owner**
+  creates a dedicated account under *Admins & Users → Create New Admin*. It
+  must be a **local-only** account (*Restrict to Local Access Only*, not a UI
+  cloud account) and **without 2FA**, because API logins can't answer a 2FA
+  prompt. Give it an admin role for the Network application (*Site Admin* or
+  *Full Management*), and use it only for this repo. Its password lives only in
+  Bitwarden. Owner and cloud accounts usually have 2FA and won't work.
+
 `mise run secrets:setup` (`scripts/secrets_setup.py`) is **idempotent**. It
 creates only secrets that don't exist yet and never overwrites or rotates one,
 so you can rerun it anytime (`-- --dry-run` shows what it would do).
@@ -127,7 +147,7 @@ so you can rerun it anytime (`-- --dry-run` shows what it would do).
 | Secret key | How it gets its value |
 |---|---|
 | `UNIFI_API` | asks (default `https://192.168.1.1`) |
-| `UNIFI_API_KEY` | asks (the key from step 1, hidden input) |
+| `UNIFI_API_KEY` **or** `UNIFI_USERNAME` + `UNIFI_PASSWORD` | asks which method you use, then for the key or the local admin login (hidden input) |
 | `UNIFI_INSECURE` | asks (default `true`, for the console's self-signed cert) |
 | `TF_VAR_wifi_passphrase_trusted` | asks for the **current** `<SSID>` password so devices stay connected, or press Enter to generate one |
 | `TF_VAR_state_passphrase` | generated (encrypts state, **don't lose it**) |
@@ -252,7 +272,7 @@ fails, the apply doesn't run. Each snapshot goes in
 passwords) and holds:
 
 * `controller.unf`: a full UniFi Network backup made through the controller
-  API. If your API key isn't allowed to make backups, the script stops and
+  API. If your API key or admin account isn't allowed to make backups, the script stops and
   tells you to download one from the UniFi app into that folder, then rerun
   with `mise run snapshot -- --allow-no-unf`.
 * JSON dumps of networks, WLANs, firewall zones and policies, port profiles,
@@ -351,6 +371,7 @@ mismatch.
 | `scripts/discover.py` | read-only controller inventory, writes the import files |
 | `scripts/protect_generated.py` | adds `prevent_destroy`/`ignore_changes` and redacts secrets |
 | `scripts/secrets_setup.py` | creates missing Bitwarden secrets (`mise run secrets:setup`) |
+| `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/verify.py` | read-only post-apply check against the controller |
 | `bootstrap.sh` | one-command, resumable setup (see Quick start) |

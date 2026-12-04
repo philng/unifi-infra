@@ -8,7 +8,8 @@ Idempotent: secrets that already exist are never overwritten or read back
 except where a derived value needs them (the rclone obscured keys). Values
 that can be generated are generated (state passphrase, new Wi-Fi passwords,
 Cameras PPSK, Drive backup password and salt). You're only asked for what
-only you know: controller URL, API key, and the current Wi-Fi password. The
+only you know: controller URL, API key (or local admin login), SSID name and
+the current Wi-Fi password. The
 Google Drive sign-in runs `rclone authorize` (opens a browser) and stores the
 resulting token in Bitwarden, so no rclone.conf is needed on any machine.
 
@@ -102,7 +103,20 @@ def main():
 
     # --- only you know these ---
     ensure("UNIFI_API", lambda: ask("UniFi console URL", "https://192.168.1.1"), "Console URL, no /api")
-    ensure("UNIFI_API_KEY", lambda: ask("UniFi API key (Settings > Control Plane > Integrations)", secret=True), "UniFi Network API key")
+    # Auth: an API key, or a local-only admin (no 2FA) when the console offers no API keys.
+    if not any(k in existing for k in ("UNIFI_API_KEY", "UNIFI_USERNAME")):
+        method = "dry-run" if a.dry_run else ask("Authenticate with an API key or a local admin? (key/local)", "key").lower()
+        if method.startswith("l"):
+            ensure("UNIFI_USERNAME", lambda: ask("Local admin username (local-only account, no 2FA)"), "UniFi local admin user")
+            ensure("UNIFI_PASSWORD", lambda: ask("Local admin password", secret=True), "UniFi local admin password")
+        elif not a.dry_run:
+            ensure("UNIFI_API_KEY", lambda: ask("UniFi API key", secret=True), "UniFi Network API key")
+        else:
+            created.append("UNIFI_API_KEY or UNIFI_USERNAME+UNIFI_PASSWORD")
+    elif "UNIFI_USERNAME" in existing:
+        ensure("UNIFI_PASSWORD", lambda: ask("Local admin password", secret=True), "UniFi local admin password")
+    else:
+        kept.append("UNIFI_API_KEY")
     ensure("UNIFI_INSECURE", lambda: ask("Console uses its self-signed certificate? (true/false)", "true"), "Skip TLS verification")
     ensure("TF_VAR_ssid_base", lambda: ask("Main Wi-Fi name (SSID); IoT/Guest become <name>-IoT/-Guest"),
            "Main SSID name (kept out of git)")
