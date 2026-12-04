@@ -39,9 +39,10 @@ from unifi_api import Client  # noqa: E402
 import move_ports  # noqa: E402
 
 MAC_RX = re.compile(r"(?:^|,)(?:[a-z0-9]+=)?((?:[0-9a-f]{2}:){5}[0-9a-f]{2})(?:,|$)", re.I)
-# Bridge settings carried over when making a bridge VLAN-aware.
-BRIDGE_KEYS = ("cidr", "address", "netmask", "gateway", "cidr6", "address6", "netmask6", "gateway6",
-               "bridge_ports", "bridge_stp", "bridge_fd", "bridge_vids", "autostart", "comments", "mtu")
+# Bridge settings carried over when making a bridge VLAN-aware. Only keys the update call
+# accepts: GET also returns bridge_stp/bridge_fd, which the PUT rejects (Proxmox writes them itself).
+BRIDGE_KEYS = ("cidr", "gateway", "cidr6", "gateway6", "bridge_ports", "bridge_vids", "autostart",
+               "comments", "mtu")
 
 
 class Proxmox:
@@ -66,11 +67,31 @@ class Proxmox:
             with urllib.request.urlopen(req, context=self.ctx, timeout=timeout) as r:
                 return json.load(r).get("data")
         except urllib.error.HTTPError as e:
-            sys.exit(f"Proxmox {method} {path}: HTTP {e.code} {e.reason}. "
-                     "Check the token's permissions (README, Proxmox).")
+            sys.exit(f"Proxmox {method} {path}: HTTP {e.code} {e.reason}.{http_error_detail(e)}")
 
     def get(self, path):
         return self.call("GET", path)
+
+
+def http_error_detail(e):
+    """What to tell the owner about a failed call: Proxmox's per-field errors, or the token hint."""
+    if e.code in (401, 403):
+        return " Check the token's permissions (README, Proxmox)."
+    try:
+        errors = (json.loads(e.read() or b"{}") or {}).get("errors") or {}
+    except (ValueError, OSError):
+        errors = {}
+    return "".join(f"\n  {k}: {str(v).strip()}" for k, v in sorted(errors.items()))
+
+
+def bridge_update(cur):
+    """The PUT body that makes the bridge `cur` (from GET) VLAN-aware and keeps the rest."""
+    data = {k: cur[k] for k in BRIDGE_KEYS if cur.get(k) not in (None, "")}
+    for v in ("", "6"):  # older hosts may report only address/netmask
+        if f"cidr{v}" not in data and cur.get(f"address{v}") and cur.get(f"netmask{v}"):
+            data[f"address{v}"], data[f"netmask{v}"] = cur[f"address{v}"], cur[f"netmask{v}"]
+    data.update(type="bridge", bridge_vlan_aware=1)
+    return data
 
 
 def nic_mac(value):
@@ -139,9 +160,7 @@ def collect(px):
 
 def enable_vlan_aware(px, node, bridge):
     cur = px.get(f"/nodes/{node}/network/{bridge}") or {}
-    data = {k: cur[k] for k in BRIDGE_KEYS if cur.get(k) not in (None, "")}
-    data.update(type="bridge", bridge_vlan_aware=1)
-    px.call("PUT", f"/nodes/{node}/network/{bridge}", data)
+    px.call("PUT", f"/nodes/{node}/network/{bridge}", bridge_update(cur))
     print(f"  ...  reloading networking on {node} (the host may drop for a few seconds)")
     try:
         px.call("PUT", f"/nodes/{node}/network", {}, timeout=60)
