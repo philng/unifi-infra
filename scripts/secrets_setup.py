@@ -30,11 +30,23 @@ import sys
 
 BACKUP_REMOTE = os.environ.get("UNIFI_BACKUP_REMOTE", "unifibackup").upper()
 DRIVE_REMOTE = "GDRIVE"
-WIFI_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # no 0/o/1/l/i: easy to type on a TV
+WORDLIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wordlists", "eff_large.txt")
+WIFI_WORDS = 4  # 4 words from 7,772: about 52 bits, plenty for WPA2 at home
+GENERATED_WIFI = ("TF_VAR_wifi_passphrase_iot", "TF_VAR_wifi_passphrase_guest", "WIFI_PPSK_CAMERAS")
 
 
-def wifi_pass():
-    return "-".join("".join(secrets.choice(WIFI_ALPHABET) for _ in range(5)) for _ in range(4))
+def words():
+    with open(WORDLIST) as f:
+        w = [line.strip() for line in f if re.fullmatch(r"[a-z]+", line.strip())]
+    if len(w) < 7000:
+        sys.exit(f"{WORDLIST} looks truncated ({len(w)} words).")
+    return w
+
+
+def wifi_pass(n=WIFI_WORDS):
+    """Random words, lowercase, hyphen-separated: easy to type on a phone or TV."""
+    w = words()
+    return "-".join(secrets.choice(w) for _ in range(n))
 
 
 def strong():
@@ -111,6 +123,8 @@ def drive_token(client_id=None, client_secret=None, rerun="mise run secrets:setu
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="show what would be created")
+    ap.add_argument("--rotate-wifi", action="store_true",
+                    help="replace the generated Wi-Fi passwords (IoT, Guest, Cameras key) with new ones")
     a = ap.parse_args()
 
     project = os.environ.get("BWS_PROJECT_ID")
@@ -122,6 +136,8 @@ def main():
 
     existing = {s["key"]: s for s in json.loads(bws("secret", "list", project, "--output", "json"))}
     values = {k: s.get("value") for k, s in existing.items()}
+    if a.rotate_wifi:
+        return rotate_wifi(existing, project, a.dry_run)
     created, kept = [], []
 
     def ensure(key, make, note):
@@ -183,6 +199,23 @@ def main():
     print(f"Already present, left untouched: {len(kept)}")
     if not a.dry_run:
         offer_escrow(values)
+
+
+def rotate_wifi(existing, project, dry_run):
+    """New random-word passwords for the generated Wi-Fi secrets. Values are never printed."""
+    for key in GENERATED_WIFI:
+        if dry_run:
+            print(f"Would replace {key}")
+        elif key in existing:
+            bws("secret", "edit", existing[key]["id"], "--value", wifi_pass(), "--output", "none")
+            print(f"Replaced {key}")
+        else:
+            bws("secret", "create", key, wifi_pass(), project, "--note", "Generated Wi-Fi password", "--output", "none")
+            print(f"Created {key}")
+    if not dry_run:
+        print("\nNew passwords are in Bitwarden. Next (README, Changing a Wi-Fi password):\n"
+              "  mise run plan && mise run apply   # Guest SSID\n"
+              "  mise run wifi:ppsk                # IoT password and Cameras key")
 
 
 def offer_escrow(values):

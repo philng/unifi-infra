@@ -7,7 +7,8 @@ The plan has one IoT SSID with two passwords: TF_VAR_wifi_passphrase_iot puts
 a device on IoT, WIFI_PPSK_CAMERAS puts it on Cameras (private pre-shared
 keys). The provider can't manage PPSK, so this sets it through the controller
 API: both keys, each on its network. Keys you added yourself for other
-networks are kept. Idempotent; passwords are never printed. Needs stage 4
+networks are kept, and the SSID's own password is set to the IoT password so
+a rotated one stops working. Idempotent; passwords are never printed. Needs stage 4
 applied (the IoT SSID and the Cameras network must exist).
 """
 import os
@@ -25,9 +26,10 @@ def desired_keys(existing, wanted):
     return keep + wanted
 
 
-def has_keys(wlan, wanted):
+def has_keys(wlan, wanted, passphrase=None):
     have = {(k.get("networkconf_id"), k.get("password")) for k in wlan.get("private_preshared_keys") or []}
-    return bool(wlan.get("private_preshared_keys_enabled")) and all(
+    same_pass = passphrase is None or wlan.get("x_passphrase") in (None, passphrase)
+    return bool(wlan.get("private_preshared_keys_enabled")) and same_pass and all(
         (k["networkconf_id"], k["password"]) in have for k in wanted)
 
 
@@ -49,14 +51,16 @@ def main():
         {"networkconf_id": nets["IoT"], "password": env["TF_VAR_wifi_passphrase_iot"]},
         {"networkconf_id": nets["Cameras"], "password": env["WIFI_PPSK_CAMERAS"]},
     ]
-    if has_keys(wlan, wanted):
+    iot_pass = env["TF_VAR_wifi_passphrase_iot"]
+    if has_keys(wlan, wanted, iot_pass):
         print("IoT SSID: Cameras and IoT keys already set. Nothing to do.")
         return
     keys = desired_keys(wlan.get("private_preshared_keys"), wanted)
     c.put(f"{c.v1}/rest/wlanconf/{wlan['_id']}",
-          {"private_preshared_keys_enabled": True, "private_preshared_keys": keys})
+          # x_passphrase too, so an old IoT password stops working after a rotation.
+          {"private_preshared_keys_enabled": True, "private_preshared_keys": keys, "x_passphrase": iot_pass})
     after = next(w for w in c.get(c.v1 + "/rest/wlanconf") if w["_id"] == wlan["_id"])
-    if not has_keys(after, wanted):
+    if not has_keys(after, wanted, iot_pass):
         sys.exit("The controller didn't keep the keys. Add them in the UniFi app instead (README, stage 4).")
     print(f"IoT SSID: {len(keys)} keys set (IoT password -> IoT, WIFI_PPSK_CAMERAS -> Cameras). "
           "Devices using the IoT password stay on IoT.")
