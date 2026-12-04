@@ -241,3 +241,38 @@ run "adopted_networks_move_and_cameras_waits_stage_3" {
     error_message = "stage 3 creates Cameras on VLAN 30"
   }
 }
+
+run "adguard_dns_for_every_network" {
+  command = plan
+  variables {
+    adguard = { mac = "aa:bb:cc:00:00:53" }
+  }
+  assert {
+    condition     = unifi_user.reservation["adguard"].fixed_ip == "192.168.50.53" && unifi_user.reservation["adguard"].network_id == unifi_network.this["homelab"].id
+    error_message = "AdGuard gets .53 on Homelab"
+  }
+  assert {
+    condition     = alltrue([for k, n in unifi_network.this : n.dhcp_dns == tolist(["192.168.50.53"])])
+    error_message = "Every managed network hands out AdGuard as DNS"
+  }
+  assert {
+    condition = alltrue([for s in ["iot", "cameras", "hotspot"] :
+      unifi_firewall_zone_policy.this["${s}-to-adguard-dns"].action == "ALLOW" &&
+      unifi_firewall_zone_policy.this["${s}-to-adguard-dns"].destination.port == 53 &&
+      unifi_firewall_zone_policy.this["${s}-to-adguard-dns"].protocol == "tcp_udp"
+    ])
+    error_message = "IoT, Cameras and Guest may reach AdGuard on 53 only"
+  }
+  assert {
+    condition     = local.policy_pairs["cameras>homelab"][0] == "cameras-to-adguard-dns" && contains(keys(unifi_firewall_zone_policy_order.this), "hotspot>homelab")
+    error_message = "The DNS allow must come before the Cameras/Guest -> Homelab blocks"
+  }
+}
+
+run "no_adguard_leaves_dns_alone" {
+  command = plan
+  assert {
+    condition     = alltrue([for k, n in unifi_network.this : n.dhcp_dns == null]) && !contains(keys(unifi_user.reservation), "adguard")
+    error_message = "Without AdGuard, DHCP DNS is not touched"
+  }
+}

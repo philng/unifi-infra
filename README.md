@@ -86,6 +86,8 @@ IoT (WPA2, plus a Cameras PPSK set by `mise run wifi:ppsk`), `<SSID>-Guest` → 
 8. HAOS → Lutron Caséta bridge TCP 8081 (LEAP) and 8083 (pairing): allow.
    Skipped when both are in the same zone (the default, both on IoT), because
    traffic inside a zone is already allowed.
+9. IoT, Cameras, Guest → AdGuard Home on Homelab, DNS (TCP/UDP 53) only, once
+   AdGuard is set up (see [AdGuard Home](#adguard-home-dns))
 
 **Fixed IPs:** Home Assistant (192.168.20.10) and the Caséta bridge (192.168.20.11)
 get DHCP reservations keyed by MAC, so their addresses never change and the
@@ -411,6 +413,30 @@ switch or UCG Fiber port, with no unmanaged switch in between.
 
 Leave the Proxmox host's switch port on the default *Allow All* profile (trunk).
 Make `vmbr0` VLAN-aware and give guests VLAN tag `50`.
+
+### AdGuard Home (DNS)
+
+Run AdGuard Home on **Homelab** (a Proxmox VM or LXC with VLAN tag `50`, or
+`mise run devices:assign` → Homelab for a box with its own port). Then:
+
+```sh
+mise run discover     # finds it by a hostname containing "adguard"
+mise run plan         # stage 4 or later
+mise run apply
+```
+
+Discovery records its MAC; set `adguard = { mac = "aa:bb:cc:…" }` in
+`site.auto.tfvars` instead if its hostname doesn't contain "adguard". The plan
+then gives it a fixed IP, 192.168.50.53 (`adguard.ip` to change), makes every
+managed network's DHCP hand it out as the DNS server, and lets IoT, Cameras and
+Guest reach it on port 53 and nothing else on Homelab (Trusted and Mgmt can
+reach Homelab anyway). Devices pick up the new DNS server when their lease
+renews.
+
+* Default (Mgmt) is imported read-only, so its DHCP keeps the gateway as DNS;
+  set it in the UniFi app if you want AdGuard there too.
+* All DNS now depends on AdGuard: if it's down, names stop resolving. To go
+  back to the gateway, set `adguard = { mac = "…", dhcp_dns = false }`.
 
 ## Keeping the repo safe to publish
 
