@@ -236,7 +236,15 @@ never conflicts with it. Pull and rerun `./bootstrap.sh` before a new stage if
 the repo changed.
 
 **Stop if a plan shows `destroy`, `must be replaced`, or any change to an
-`existing_*` resource.** Nothing here applies itself.
+`existing_*` resource.** The one exception is a `tofu:` policy marked
+`tainted` (see stage 3). Nothing here applies itself.
+
+**Fast path, if short outages are fine:** you don't have to stop at every
+stage. Set the highest stage you're ready for and run the same loop once; the
+plan includes everything from the earlier stages. Do the manual steps of each
+stage you skipped afterwards (stage 4: Cameras PPSK and moving the Caséta bridge
+and Home Assistant). Stage 5 needs `homebase_port` set first, so stop at 4 until
+you have it. The stop rule above still applies.
 
 ### Stage 0: import existing config (no changes to the network)
 
