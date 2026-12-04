@@ -50,10 +50,19 @@ step "Stage 0: import existing config (read-only)"
 if [ ! -f existing_imports.tf ]; then
   read -rp "MAC of the switch the HomeBase plugs into (Enter to skip): " mac
   mise run discover -- ${mac:+--homebase-switch-mac "$mac"}
+else
+  # Rerun (read-only) so newer matching rules apply; keeps the HomeBase switch.
+  mise run discover >/dev/null
 fi
-if [ ! -f existing.generated.tf ]; then
-  bin/tf plan -input=false -generate-config-out=existing.generated.tf >/dev/null 2>&1 || true
+# Generate read-only config for any imported object that has none yet (all of
+# them on the first run), harden it, and add it to existing.generated.tf.
+rm -f existing.generated.new.tf
+bin/tf plan -input=false -generate-config-out=existing.generated.new.tf >/dev/null 2>&1 || true
+if [ -s existing.generated.new.tf ]; then
+  python3 scripts/protect_generated.py existing.generated.new.tf
+  cat existing.generated.new.tf >> existing.generated.tf
 fi
+rm -f existing.generated.new.tf
 # Always (idempotent): also repairs a file hardened by an older version.
 [ -f existing.generated.tf ] && python3 scripts/protect_generated.py existing.generated.tf
 mise run plan

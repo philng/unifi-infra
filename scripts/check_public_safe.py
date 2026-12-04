@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 FORBIDDEN_FILES = re.compile(
-    r"(^|/)(existing_imports\.tf|existing\.generated\.tf|[^/]*\.auto\.tfvars\.json|site\.auto\.tfvars"
+    r"(^|/)(existing_imports\.tf|existing\.generated(\.new)?\.tf|[^/]*\.auto\.tfvars\.json|site\.auto\.tfvars"
     r"|[^/]*\.tfstate(\..*)?|[^/]*\.unf|bws\.env|\.env(\..*)?)$")
 MAC = re.compile(r"\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b", re.I)
 MAC_OK = re.compile(r"^(aa[:-]bb[:-]cc|00[:-]00[:-]00)", re.I)

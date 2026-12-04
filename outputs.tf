@@ -26,8 +26,8 @@ output "lutron_policy_note" {
 output "expected" {
   value = {
     stage = var.stage
-    networks = var.stage < 1 ? {} : {
-      for k, n in local.networks : n.name => {
+    networks = {
+      for k, n in local.active_networks : n.name => {
         vlan   = n.vlan_id
         subnet = "${cidrhost(n.subnet, 1)}/${split("/", n.subnet)[1]}"
         mdns   = n.mdns

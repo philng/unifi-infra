@@ -2,8 +2,9 @@
 """Read the UniFi controller's current config (read-only) and write:
 
   discovered.auto.tfvars.json   IDs of existing objects that match this config
-                                (same VLAN / SSID / zone / policy name), so
-                                imports.tf adopts them instead of duplicating.
+                                (network by name, else by VLAN; SSID / zone /
+                                policy by name), so imports.tf adopts them
+                                instead of duplicating.
   existing_imports.tf           import blocks for everything else, imported
                                 read-only as unifi_<type>.existing_<name>.
   clients.auto.tfvars.json      MACs of Home Assistant and the Lutron bridge,
@@ -29,6 +30,7 @@ from unifi_api import Client  # noqa: E402
 
 BUILTIN_ZONES = {"internal", "external", "gateway", "vpn", "hotspot", "dmz"}
 PLAN_VLANS = {10: "trusted", 20: "iot", 30: "cameras", 40: "guest"}
+PLAN_NETWORK_NAMES = {"trusted": "trusted", "iot": "iot", "cameras": "cameras", "guest": "guest", "homelab": "homelab"}
 CUSTOM_ZONES = {"Trusted": "trusted", "IoT": "iot", "Cameras": "cameras", "Homelab": "homelab"}
 SKIP_NETWORK_PURPOSES = {"wan", "remote-user-vpn", "site-vpn", "vpn-client", "vpn-server"}
 
@@ -42,6 +44,23 @@ def slug(name, used):
         s, i = f"{base}_{i}", i + 1
     used.add(s)
     return s
+
+
+def match_networks(candidates, vlan_map):
+    """Map existing networks (network, vlan) to plan keys: by name first
+    (case-insensitive), then by VLAN for plan networks still unmatched. So an
+    existing "IoT" on VLAN 30 is adopted as IoT (and moved to VLAN 20 at stage
+    2), not as Cameras. The untagged Default LAN is never matched."""
+    out, taken = {}, set()
+    for n, vlan in candidates:
+        key = PLAN_NETWORK_NAMES.get((n.get("name") or "").strip().lower())
+        if vlan and key and key not in taken:
+            out[n["_id"]], _ = key, taken.add(key)
+    for n, vlan in candidates:
+        key = vlan_map.get(vlan)
+        if vlan and n["_id"] not in out and key and key not in taken:
+            out[n["_id"]], _ = key, taken.add(key)
+    return out
 
 
 def main():
@@ -76,13 +95,14 @@ def main():
         sys.exit("Main SSID name unknown: set TF_VAR_ssid_base in Bitwarden (mise run secrets:setup).")
     ssid_map = {a.ssid_base: "home", f"{a.ssid_base}-IoT": "home_iot", f"{a.ssid_base}-Guest": "home_guest"}
 
-    discovered = {"networks": {}, "zones": {}, "wlans": {}, "policies": {}, "network_subnets": {}}
+    discovered = {"networks": {}, "zones": {}, "wlans": {}, "policies": {}, "network_subnets": {}, "network_vlans": {}}
     lan_prefix = None
     existing = []  # (resource_type, name, id, label)
     used = set()
     summary = []
 
     summary.append("NETWORKS")
+    candidates = []  # LAN-type networks, in controller order
     for n in networks:
         purpose = n.get("purpose")
         vlan = n.get("vlan") if n.get("vlan_enabled") else None
@@ -93,10 +113,16 @@ def main():
         if lan_prefix is None and not vlan and n.get("ip_subnet") and purpose == "corporate":
             # The untagged LAN (Default): new networks reuse its first two octets.
             lan_prefix = ".".join(n["ip_subnet"].split(".")[:2])
-        if vlan in vlan_map and vlan_map[vlan] not in discovered["networks"]:
-            discovered["networks"][vlan_map[vlan]] = n["_id"]
+        candidates.append((n, vlan))
+    matches = match_networks(candidates, vlan_map)
+    for n, vlan in candidates:
+        key = matches.get(n["_id"])
+        if key:
+            discovered["networks"][key] = n["_id"]
             if n.get("ip_subnet"):
-                discovered["network_subnets"][vlan_map[vlan]] = n["ip_subnet"]
+                discovered["network_subnets"][key] = n["ip_subnet"]
+            if vlan:
+                discovered["network_vlans"][key] = vlan
         else:
             existing.append(("unifi_network", slug(n.get("name"), used), n["_id"], n.get("name")))
 
@@ -179,6 +205,15 @@ def main():
 
     out = os.path.abspath(a.out_dir)
     os.makedirs(os.path.join(out, "discovery"), exist_ok=True)
+    if not a.homebase_switch_mac:
+        # Rerun without the MAC (e.g. from bootstrap): keep what an earlier run found.
+        try:
+            with open(os.path.join(out, "discovered.auto.tfvars.json")) as f:
+                prev = json.load(f).get("discovered", {}).get("homebase_switch_id")
+            if prev:
+                discovered["homebase_switch_id"] = prev
+        except (OSError, ValueError):
+            pass
     with open(os.path.join(out, "discovered.auto.tfvars.json"), "w") as f:
         tfvars = {"discovered": discovered}
         if lan_prefix:
@@ -201,7 +236,8 @@ def main():
         f.write("\n".join(summary) + "\n")
 
     print("\n".join(summary))
-    print(f"\nNew networks use {lan_prefix or '192.168 (default)'}.<VLAN>.0/24; existing ones keep their subnet.")
+    print(f"\nNetworks use {lan_prefix or '192.168 (default)'}.<VLAN>.0/24. Existing ones keep their VLAN and subnet "
+          "at stage 1 and move to that at stage 2.")
     print(f"Adopted into managed config: {json.dumps(discovered)}")
     print(f"Reservation MACs: {json.dumps(client_macs)}")
     print(f"Imported read-only: {len(existing)} objects -> existing_imports.tf")

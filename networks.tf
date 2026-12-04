@@ -9,8 +9,11 @@
 #   Homelab         VLAN 50  <lan_prefix>.50.0/24  Proxmox guests
 #
 # The third octet matches the VLAN id. A network that already exists on the
-# controller (found by discover.py) keeps its current subnet at stage 1 and is
-# renumbered to that scheme at stage 2. Default (VLAN 1) is never touched.
+# controller (found by discover.py by name, else by VLAN) keeps its current
+# VLAN and subnet at stage 1 and moves to the plan's VLAN and subnet at stage 2.
+# A new network whose VLAN is still held by such a network until it moves (e.g.
+# Cameras on 30 while an existing IoT sits on 30) is created at stage 3.
+# Default (VLAN 1) and WAN networks are never touched.
 #
 # mDNS (the gateway's mDNS reflector) is enabled on Trusted and IoT so phones
 # can discover IoT devices across VLANs.
@@ -27,6 +30,8 @@ locals {
   # Subnet precedence: set explicitly > derived (<lan_prefix>.<VLAN>.0/24).
   # Before stage 2, a network already on the controller keeps its subnet.
   renumber = var.stage >= 2
+  # Adopted (already on the controller). network_vlans is only written for those.
+  adopted = setunion(keys(var.discovered.networks), keys(var.discovered.network_vlans))
   network_subnets = {
     for k, n in local.network_defs : k => (
       !local.renumber && n.subnet == null && contains(keys(var.discovered.network_subnets), k)
@@ -35,7 +40,22 @@ locals {
     )
   }
 
-  networks = { for k, n in local.network_defs : k => merge(n, { subnet = local.network_subnets[k] }) }
+  networks = {
+    for k, n in local.network_defs : k => merge(n, {
+      subnet = local.network_subnets[k]
+      # Before stage 2 an adopted network keeps its current VLAN.
+      vlan_id = !local.renumber && contains(keys(var.discovered.network_vlans), k) ? var.discovered.network_vlans[k] : n.vlan_id
+    })
+  }
+
+  # VLANs that adopted networks still hold until they move at stage 2.
+  held_vlans = toset([for k, v in var.discovered.network_vlans : v if v != local.network_defs[k].vlan_id])
+
+  # Networks that exist (or are created) at the current stage.
+  active_networks = var.stage < 1 ? {} : {
+    for k, n in local.networks : k => n
+    if contains(local.adopted, k) || var.stage >= 3 || !contains(local.held_vlans, n.vlan_id)
+  }
 
   # Fixed addresses pinned by DHCP reservations (clients.tf).
   haos_ip   = coalesce(var.haos.ip, cidrhost(local.network_subnets[var.haos.zone], 10))
@@ -43,7 +63,7 @@ locals {
 }
 
 resource "unifi_network" "this" {
-  for_each = var.stage >= 1 ? local.networks : {}
+  for_each = local.active_networks
 
   name    = each.value.name
   purpose = each.value.purpose

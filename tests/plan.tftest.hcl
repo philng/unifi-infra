@@ -154,3 +154,68 @@ run "existing_subnet_renumbered_from_stage_2" {
     error_message = "reservations follow the renumbered IoT subnet"
   }
 }
+
+# Example site: Trusted already on VLAN 10 with a .77 subnet, IoT on
+# VLAN 30 (the plan's Cameras VLAN) with a .88 subnet. (Network IDs are left
+# out: import blocks crash the mock provider.)
+run "adopted_networks_move_and_cameras_waits_stage_1" {
+  command = plan
+
+  variables {
+    stage      = 1
+    lan_prefix = "192.168"
+    discovered = {
+      network_subnets = { trusted = "192.168.77.1/24", iot = "192.168.88.1/24" }
+      network_vlans   = { trusted = 10, iot = 30 }
+    }
+  }
+
+  assert {
+    condition     = unifi_network.this["trusted"].subnet == "192.168.77.1/24" && unifi_network.this["iot"].vlan_id == 30 && unifi_network.this["iot"].subnet == "192.168.88.1/24"
+    error_message = "stage 1 must adopt existing networks with their current VLAN and subnet"
+  }
+  assert {
+    condition     = !contains(keys(unifi_network.this), "cameras") && contains(keys(unifi_network.this), "guest")
+    error_message = "Cameras must wait while IoT still holds VLAN 30; free VLANs are created"
+  }
+}
+
+run "adopted_networks_move_and_cameras_waits_stage_2" {
+  command = plan
+
+  variables {
+    stage      = 2
+    lan_prefix = "192.168"
+    discovered = {
+      network_subnets = { trusted = "192.168.77.1/24", iot = "192.168.88.1/24" }
+      network_vlans   = { trusted = 10, iot = 30 }
+    }
+  }
+
+  assert {
+    condition     = unifi_network.this["trusted"].subnet == "192.168.10.1/24" && unifi_network.this["iot"].vlan_id == 20 && unifi_network.this["iot"].subnet == "192.168.20.1/24"
+    error_message = "stage 2 must move Trusted to .10 and IoT to VLAN 20 / .20"
+  }
+  assert {
+    condition     = !contains(keys(unifi_network.this), "cameras")
+    error_message = "Cameras is created only after IoT has left VLAN 30"
+  }
+}
+
+run "adopted_networks_move_and_cameras_waits_stage_3" {
+  command = plan
+
+  variables {
+    stage      = 3
+    lan_prefix = "192.168"
+    discovered = {
+      network_subnets = { trusted = "192.168.77.1/24", iot = "192.168.88.1/24" }
+      network_vlans   = { trusted = 10, iot = 30 }
+    }
+  }
+
+  assert {
+    condition     = unifi_network.this["cameras"].vlan_id == 30 && unifi_network.this["cameras"].subnet == "192.168.30.1/24"
+    error_message = "stage 3 creates Cameras on VLAN 30"
+  }
+}

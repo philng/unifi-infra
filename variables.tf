@@ -62,6 +62,7 @@ variable "discovered" {
     wlans              = optional(map(string), {})
     policies           = optional(map(string), {})
     network_subnets    = optional(map(string), {})
+    network_vlans      = optional(map(number), {})
     homebase_switch_id = optional(string)
   })
   default = {}
