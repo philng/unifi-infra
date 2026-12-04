@@ -56,13 +56,16 @@ It never applies anything. Review the plan, then continue with
 | Guest | 40 | 192.168.40.0/24 | Hotspot (built-in) | | Internet only, client isolation |
 | Homelab | 50 | 192.168.50.0/24 | Homelab | | Proxmox guests |
 
-**Addressing follows your current gateway.** New networks are
-`<lan_prefix>.<VLAN>.0/24`, so the third octet always equals the VLAN. With a
-192.168.1.1 gateway that gives the subnets above. `discover.py` reads
-`lan_prefix` from your existing Default network. A network that already exists
-on the controller keeps its current subnet, and the Home Assistant/Caséta
-addresses follow the IoT subnet (.10 and .11). The table shows the result for
-a 192.168.1.x LAN. Run `./bin/tf output addresses` to see the actual values.
+**Addressing follows your current gateway, one rule for every network:**
+`<lan_prefix>.<VLAN>.0/24`, so the third octet always equals the VLAN.
+`discover.py` reads `lan_prefix` from your existing Default network. With a
+192.168.1.1 gateway that gives the subnets above. Networks that already exist
+on those VLANs are adopted with their current subnet at stage 1 and
+renumbered to this rule at [stage 2](#stage-2-renumber-existing-networks). The
+Default network (VLAN 1) is never renumbered: it's your current LAN, and on a
+192.168.1.x LAN it already fits the rule. Home Assistant and the Caséta bridge
+get .10 and .11 in the IoT subnet. Run `./bin/tf output addresses` to see the
+actual values.
 
 **SSIDs:** `<SSID>` → Trusted (WPA2/WPA3, visible), `<SSID>-IoT` →
 IoT (WPA2, plus a Cameras PPSK you add in the UI), `<SSID>-Guest` → Guest.
@@ -205,7 +208,7 @@ creation so it can never strip the PPSK key (the provider has no PPSK support).
 Each stage follows the same loop:
 
 ```sh
-mise run stage -- <n>   # stages 1-4 only: sets the stage in gitignored site.auto.tfvars
+mise run stage -- <n>   # stages 1-5 only: sets the stage in gitignored site.auto.tfvars
 mise run plan           # saves tfplan. Read it!
 mise run apply          # snapshots the controller first, then applies exactly that plan
 mise run verify         # read-only check that the controller now matches the config
@@ -249,19 +252,48 @@ To start over, delete `existing_imports.tf` and `existing.generated.tf` first.
 
 ### Stage 1: networks
 
-`mise run stage -- 1`. Expect 5 networks to add (or update, for VLANs that already
-exist). Nothing is on them yet, so nothing drops.
+`mise run stage -- 1`. Expect the new networks to be added. Networks that
+already exist on those VLANs are imported and keep their current subnet, so
+nothing on them changes yet. New networks have nothing on them, so nothing
+drops.
 
-### Stage 2: zones and firewall
+### Stage 2: renumber existing networks
 
-`mise run stage -- 2`. Expect 4 custom zones and the `tofu:` policies. Afterwards,
+`mise run stage -- 2`. Every network that existed before (adopted at stage 1)
+moves to `<lan_prefix>.<VLAN>.0/24`. If none existed, the plan is empty: apply
+it anyway and move on. Otherwise expect, for each one, an **update in-place**
+of `subnet`, `dhcp_start` and `dhcp_stop`, and nothing else. Stop if it says
+`must be replaced`. The Default network isn't touched.
+
+What happens on a renumbered network:
+
+* Its gateway address changes and DHCP hands out addresses in the new range.
+  Devices pick them up when their lease renews. Reconnect or reboot a device to
+  get one right away.
+* Devices with a **static IP** set on the device itself lose connectivity until
+  you change them, or switch them to DHCP.
+* Fixed IPs (DHCP reservations) you made in the UniFi app for clients on that
+  network still point at old addresses. Update them under *Client Devices →
+  (client) → Settings → Fixed IP Address*. Home Assistant and the Caséta bridge
+  get theirs from this repo at stage 4, already in the new subnet.
+* Anything else that references an old address stops matching: port
+  forwards, firewall rules you made by hand, DNS records, bookmarks, and
+  integrations configured with an IP (Home Assistant integrations, for
+  example). Prefer hostnames (`homeassistant.local`) where you can.
+
+Do it when a short interruption on those networks is fine, then
+`mise run verify`.
+
+### Stage 3: zones and firewall
+
+`mise run stage -- 3`. Expect 4 custom zones and the `tofu:` policies. Afterwards,
 check the zone matrix in *Settings → Security → Zone Matrix*. Make sure Guest
 shows up in the Hotspot zone.
 
-### Stage 3: SSIDs and DHCP reservations
+### Stage 4: SSIDs and DHCP reservations
 
 Check that `clients.auto.tfvars.json` has MACs for `haos` and `lutron`
-(from discover), then `mise run stage -- 3`. If `<SSID>` already exists it is adopted. The plan will show
+(from discover), then `mise run stage -- 4`. If `<SSID>` already exists it is adopted. The plan will show
 it moving to the Trusted network, so its clients reconnect and get 192.168.10.x
 addresses. Then:
 
@@ -273,11 +305,11 @@ addresses. Then:
    they're on IoT, reboot each one (or renew its lease) so it picks up the
    fixed address. `homeassistant.local` keeps working, since mDNS is on.
 
-### Stage 4: HomeBase port
+### Stage 5: HomeBase port
 
 Set `homebase_port` (`switch_mac`, `port_number`) in `site.auto.tfvars`. Run discover again with
 `--homebase-switch-mac` so the switch's current port overrides are captured,
-then `mise run stage -- 4`. The plan should show **only** the HomeBase port changing.
+then `mise run stage -- 5`. The plan should show **only** the HomeBase port changing.
 After applying, restart the HomeBase. The jack must run directly to a UniFi
 switch or UCG Fiber port, with no unmanaged switch in between.
 
@@ -413,8 +445,9 @@ using the same pinned tools through `mise run check`:
   stage 0 creating nothing, the full network plan (VLANs, subnets, mDNS,
   Homelab isolation policies, SSIDs), HAOS on Homelab with Caséta on IoT
   (allow-before-block ordering), keeping the HomeBase switch's other ports,
-  fixed IPs from discovered MACs, and subnets following your gateway or an
-  existing network.
+  fixed IPs from discovered MACs, subnets following your gateway, and an
+  existing network keeping its subnet at stage 1 and being renumbered (with
+  the reservations following) from stage 2.
 * Python unit tests (`tests/test_*.py`): parsing the Drive sign-in, the
   recovery-key note, and setting the stage.
 

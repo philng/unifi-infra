@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Set the rollout stage in site.auto.tfvars (gitignored), so `git pull` never
-conflicts with your local stage. Usage: mise run stage -- <0-4>"""
+conflicts with your local stage. Usage: mise run stage -- <0-5>"""
 import os
 import re
 import sys
@@ -16,8 +16,8 @@ def set_stage(text, stage):
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in {"0", "1", "2", "3", "4"}:
-        sys.exit("usage: mise run stage -- <0-4>")
+    if len(sys.argv) != 2 or sys.argv[1] not in {"0", "1", "2", "3", "4", "5"}:
+        sys.exit("usage: mise run stage -- <0-5>")
     try:
         with open(PATH) as f:
             text = f.read()

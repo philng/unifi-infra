@@ -14,25 +14,25 @@ import {
 }
 
 import {
-  for_each = var.stage >= 2 ? var.discovered.zones : {}
+  for_each = var.stage >= 3 ? var.discovered.zones : {}
   to       = unifi_firewall_zone.custom[each.key]
   id       = each.value
 }
 
 import {
-  for_each = var.stage >= 2 ? var.discovered.policies : {}
+  for_each = var.stage >= 3 ? var.discovered.policies : {}
   to       = unifi_firewall_zone_policy.this[each.key]
   id       = each.value
 }
 
 import {
-  for_each = var.stage >= 3 ? { for k, v in var.discovered.wlans : k => v if k != "home_iot" } : {}
+  for_each = var.stage >= 4 ? { for k, v in var.discovered.wlans : k => v if k != "home_iot" } : {}
   to       = unifi_wlan.this[each.key]
   id       = each.value
 }
 
 import {
-  for_each = var.stage >= 3 && contains(keys(var.discovered.wlans), "home_iot") ? { home_iot = var.discovered.wlans["home_iot"] } : {}
+  for_each = var.stage >= 4 && contains(keys(var.discovered.wlans), "home_iot") ? { home_iot = var.discovered.wlans["home_iot"] } : {}
   to       = unifi_wlan.home_iot[0]
   id       = each.value
 }

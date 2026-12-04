@@ -75,7 +75,7 @@ description = "Copy the recovery keys into your personal Bitwarden vault (one se
 run = "./bin/bws-creds python3 scripts/secrets_escrow.py"
 
 [tasks.stage]
-description = "Set the rollout stage (0-4) in gitignored site.auto.tfvars: mise run stage -- 1"
+description = "Set the rollout stage (0-5) in gitignored site.auto.tfvars: mise run stage -- 1"
 run = "python3 scripts/set_stage.py"
 
 [tasks.discover]
