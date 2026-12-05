@@ -50,8 +50,8 @@ description = "tflint + Python syntax check"
 run = [
   "tflint --init",
   "tflint --format compact",
-  "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/secrets_escrow.py scripts/drive_client.py scripts/wlan_ppsk.py scripts/move_ports.py scripts/assign_devices.py scripts/proxmox_tags.py scripts/proxmox_secret.py scripts/set_stage.py scripts/check_public_safe.py",
-  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds bin/backup-path-env scripts/site_sync.sh scripts/backup_check.sh scripts/backup_move.sh scripts/backup_restore.sh scripts/backup_names.sh scripts/apply.sh",
+  "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/secrets_escrow.py scripts/drive_client.py scripts/wlan_ppsk.py scripts/move_ports.py scripts/assign_devices.py scripts/proxmox_tags.py scripts/proxmox_secret.py scripts/check_public_safe.py",
+  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds bin/backup-path-env scripts/site_sync.sh scripts/backup_check.sh scripts/backup_move.sh scripts/backup_restore.sh scripts/apply.sh",
 ]
 
 [tasks.validate]
@@ -94,10 +94,6 @@ run = "./bin/bws-creds python3 scripts/secrets_setup.py --rotate-wifi"
 description = "Copy the recovery keys into your personal Bitwarden vault (one secure note, via bw); idempotent"
 run = "./bin/bws-creds python3 scripts/secrets_escrow.py"
 
-[tasks.stage]
-description = "Set the rollout stage (0-5) in gitignored site.auto.tfvars: mise run stage -- 1"
-run = "python3 scripts/set_stage.py"
-
 [tasks.discover]
 description = "Read-only controller inventory; writes the import/adoption files"
 run = "./bin/tf-env python3 scripts/discover.py"
@@ -115,12 +111,8 @@ description = "Diagnose the encrypted Drive backup remote (sign-in, folder, encr
 run = "./bin/tf-env scripts/backup_check.sh"
 
 [tasks."backup:move"]
-description = "Move Drive backups to UNIFI_BACKUP_DRIVE_PATH (server-side): mise run backup:move [-- <old/folder>]"
+description = "Move Drive backups to UNIFI_BACKUP_DRIVE_PATH after changing it (server-side): mise run backup:move -- <old/folder>"
 run = "./bin/tf-env scripts/backup_move.sh"
-
-[tasks."backup:names"]
-description = "Give older Drive backups readable names (server-side, contents stay encrypted); safe to rerun"
-run = "./bin/tf-env scripts/backup_names.sh"
 
 [tasks."backup:list"]
 description = "List snapshots stored on the encrypted Drive remote"
@@ -143,12 +135,8 @@ description = "Snapshot the controller, apply the plan saved by `mise run plan`,
 run = "scripts/apply.sh"
 
 [tasks."wifi:ppsk"]
-description = "Put the Cameras key (PPSK) on the IoT SSID through the controller API (stage 4+); idempotent"
+description = "Put the Cameras key (PPSK) on the IoT SSID through the controller API; idempotent"
 run = "./bin/tf-env python3 scripts/wlan_ppsk.py"
-
-[tasks."ports:move"]
-description = "Move wired reserved devices (e.g. the Caseta bridge) to their network by finding their switch port; asks first"
-run = "./bin/tf output -json expected | ./bin/tf-env python3 scripts/move_ports.py"
 
 [tasks."devices:assign"]
 description = "List connected devices, suggest a network for each, save your choices and move wired ones' ports (asks first)"

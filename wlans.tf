@@ -20,7 +20,7 @@ locals {
 }
 
 resource "unifi_wlan" "this" {
-  for_each = var.stage >= 4 ? local.wlans : {}
+  for_each = local.wlans
 
   name          = each.value.name
   security      = "wpapsk"
@@ -42,8 +42,6 @@ resource "unifi_wlan" "this" {
 }
 
 resource "unifi_wlan" "home_iot" {
-  count = var.stage >= 4 ? 1 : 0
-
   name          = "${var.ssid_base}-IoT"
   security      = "wpapsk"
   passphrase    = var.wifi_passphrase_iot
@@ -62,4 +60,10 @@ resource "unifi_wlan" "home_iot" {
     # all drift so an update can never send a WLAN object without it.
     ignore_changes = all
   }
+}
+
+# home_iot used to be created only from a rollout stage on (count).
+moved {
+  from = unifi_wlan.home_iot[0]
+  to   = unifi_wlan.home_iot
 }

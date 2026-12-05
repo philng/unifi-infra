@@ -6,7 +6,7 @@
     mise run proxmox:tags -- --default-network none   # leave unassigned guests alone
 
 Guests that share the Proxmox host's switch port can't be moved by switch port
-(`mise run ports:move` skips them). Instead, each guest NIC (VM or container)
+(`mise run devices:assign` skips them). Instead, each guest NIC (VM or container)
 gets the VLAN tag of its network, matched by MAC:
   * the network chosen in `mise run devices:assign` (device_assignments), else
   * the network of its DHCP reservation in this config (Home Assistant, AdGuard), else

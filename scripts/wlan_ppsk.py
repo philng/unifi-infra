@@ -8,8 +8,8 @@ a device on IoT, WIFI_PPSK_CAMERAS puts it on Cameras (private pre-shared
 keys). The provider can't manage PPSK, so this sets it through the controller
 API: both keys, each on its network. Keys you added yourself for other
 networks are kept; an older key for IoT or Cameras is replaced, so a rotated
-password stops working. Idempotent; passwords are never printed. Needs stage 4
-applied (the IoT SSID and the Cameras network must exist).
+password stops working. Idempotent; passwords are never printed. Needs the IoT
+SSID and the Cameras network to exist (run it after `mise run apply`).
 """
 import os
 import sys
@@ -50,7 +50,7 @@ def main():
     wlan = next((w for w in c.get(c.v1 + "/rest/wlanconf") if w.get("name") == ssid), None)
     absent = [n for n in ("IoT", "Cameras") if n not in nets] + ([] if wlan else ["the IoT SSID"])
     if absent:
-        sys.exit(f"Not on the controller yet: {', '.join(absent)}. Apply stage 4 first (README, Rollout).")
+        sys.exit(f"Not on the controller yet: {', '.join(absent)}. Run mise run plan and mise run apply first.")
 
     wanted = [
         {"networkconf_id": nets["IoT"], "password": env["TF_VAR_wifi_passphrase_iot"]},
@@ -68,7 +68,7 @@ def main():
     if still:
         sys.exit(f"The controller didn't keep the key(s) for: {', '.join(still)} "
                  f"(PPSK {'on' if after.get('private_preshared_keys_enabled') else 'off'}). "
-                 "Add them in the UniFi app instead (README, stage 4).")
+                 "Add them in the UniFi app instead (README, Cameras key on the IoT Wi-Fi).")
     print(f"IoT SSID: {len(keys)} keys set (IoT password -> IoT, WIFI_PPSK_CAMERAS -> Cameras). "
           "Devices using the IoT password stay on IoT.")
 

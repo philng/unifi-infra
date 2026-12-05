@@ -1,35 +1,25 @@
 #!/usr/bin/env python3
-"""Move wired devices with a DHCP reservation onto their network's VLAN.
+"""Helpers for moving devices between networks, shared by devices:assign,
+proxmox:tags and verify (no CLI of its own).
 
-    mise run ports:move            # shows what it would change, asks first
-    mise run ports:move -- --yes   # no question
-
-For each reservation in this config (Home Assistant, the Caséta bridge), it
-looks the device up in the controller's client list. If the device is wired,
-the client list says which switch and port it is on, so you don't have to find
-the port. It then sets that port's native network to the reservation's
-network (e.g. IoT), like *Port Manager → port → Native VLAN* in the UniFi app.
-
-Safe to rerun. It never touches:
+A wired device moves by setting its switch port's native network, like
+*Port Manager → port → Native VLAN* in the UniFi app. plan_targets() never
+touches:
   * a port the device isn't wired to directly (Wi-Fi, offline, unknown port),
   * an uplink port, or a port with more than one client on it (another switch,
     or a Proxmox host whose VMs share the port: tag the VM instead),
-  * the port the machine running this script is on,
+  * the port the machine running the script is on,
   * a port that is already on the right network.
 Other port settings and other ports' overrides are kept. The device loses its
-connection for a moment and gets its reserved address when it reconnects
+connection for a moment and gets its new address when it reconnects
 (power-cycle it if it doesn't).
 """
-import argparse
 import ipaddress
 import json
 import os
 import socket
 import sys
 from urllib.parse import urlparse
-
-sys.path.insert(0, os.path.dirname(__file__))
-from unifi_api import Client  # noqa: E402
 
 
 PROXMOX_OUI = "bc:24:11:"  # MAC prefix Proxmox gives new VM and container NICs
@@ -78,20 +68,6 @@ def own_ip(controller_url):
             return s.getsockname()[0]
     except OSError:
         return None
-
-
-def plan(reservations, clients, devices, networks, admin_ip):
-    """Returns (changes, notes) for reservations (MAC -> reserved IP)."""
-    targets = {}
-    notes = []
-    for mac, ip in sorted(reservations.items()):
-        name, nid = network_for(ip, networks)
-        if nid:
-            targets[mac] = (name, nid)
-        else:
-            notes.append(f"{mac}: no network contains {ip}, skipped")
-    changes, more = plan_targets(targets, clients, devices, admin_ip)
-    return changes, notes + more
 
 
 def plan_targets(targets, clients, devices, admin_ip):
@@ -151,31 +127,6 @@ def with_override(dev, port_idx, net_id, label):
     return overrides
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--yes", action="store_true", help="apply without asking")
-    a = ap.parse_args()
-    exp = json.load(sys.stdin)
-    reservations = exp.get("reservations") or {}
-    if not reservations:
-        sys.exit("No reservations at this stage (they come with stage 4). Nothing to move.")
-
-    c = Client()
-    networks = c.get(c.v1 + "/rest/networkconf")
-    changes, notes = plan(reservations, c.get(c.v1 + "/stat/sta"), c.get(c.v1 + "/stat/device"),
-                          networks, own_ip(os.environ.get("UNIFI_API", "")))
-    for n in notes:
-        print(f"  skip  {n}")
-    for dev, port, net, _, label in changes:
-        print(f"  move  {label}: {dev.get('name') or dev.get('mac')} port {port} -> native network {net}")
-    if not changes:
-        print("Nothing to change.")
-        return
-    if not a.yes and not confirm("Apply? The device(s) drop off for a moment."):
-        sys.exit("Nothing changed.")
-    apply_changes(c, changes)
-
-
 def ask(prompt):
     """Read an answer from the terminal (stdin may be a pipe). None if there is no terminal."""
     try:
@@ -202,6 +153,3 @@ def apply_changes(c, changes):
     print("\nPower-cycle any device that doesn't pick up its new address within a minute, "
           "then run `mise run verify`.")
 
-
-if __name__ == "__main__":
-    main()

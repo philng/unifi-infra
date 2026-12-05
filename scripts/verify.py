@@ -4,9 +4,8 @@
 Reads `tofu output -json expected` on stdin and compares it with the
 controller using GET requests only (it never changes anything):
 networks (VLAN, subnet, mDNS), zone membership, `tofu:` policies being
-present and enabled, SSID -> network mapping, DHCP reservations and the
-HomeBase port's native VLAN, and Proxmox guests left on Default. Exits non-zero
-on any mismatch.
+present and enabled, SSID -> network mapping, DHCP reservations, device
+assignments and Proxmox guests left on Default. Exits non-zero on any mismatch.
 
     mise run verify          # or: ./bin/tf output -json expected | ./bin/tf-env python3 scripts/verify.py
 """
@@ -31,9 +30,6 @@ def main():
 
     nets = c.get(v1 + "/rest/networkconf")
     check(bool(nets), f"controller reachable ({len(nets)} networks readable)")
-    by_id = {n["_id"]: n for n in nets}
-    for key, nid in sorted((exp.get("adopted_networks") or {}).items()):
-        check(nid in by_id, f"existing network for {key} still there ({by_id.get(nid, {}).get('name')!r})")
     by_name = {n.get("name"): n for n in nets}
     id_to_name = {n["_id"]: n.get("name") for n in nets}
 
@@ -119,22 +115,13 @@ def main():
             check(False, f"Proxmox guest {name} is on Default (mise run proxmox:tags moves it to Homelab; "
                          "choose Default in mise run devices:assign to keep it there)")
 
-    hb = exp.get("homebase_port")
-    if hb:
-        dev = next((d for d in c.get(v1 + "/stat/device") if d.get("mac", "").lower() == hb["switch_mac"]), None)
-        po = next((o for o in (dev or {}).get("port_overrides", []) if o.get("port_idx") == hb["port"]), {})
-        check(id_to_name.get(po.get("native_networkconf_id")) == hb["network"], f"HomeBase port {hb['port']} native VLAN {hb['network']}")
-
     for m in ok:
         print(f"  ok    {m}")
     for m in bad:
         print(f"  FAIL  {m}")
     for m in notes:
         print(f"  note  {m}")
-    print(f"\nstage {exp.get('stage')}: {len(ok)} ok, {len(bad)} failed")
-    if exp.get("stage") == 0 and not bad:
-        print("Stage 0 only imports: nothing on the controller changed, so there's nothing more to check.\n"
-              "Next (README, Rollout): mise run stage -- 1, then mise run plan.")
+    print(f"\n{len(ok)} ok, {len(bad)} failed")
     sys.exit(1 if bad else 0)
 
 

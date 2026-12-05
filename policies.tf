@@ -115,7 +115,7 @@ locals {
 }
 
 resource "unifi_firewall_zone_policy" "this" {
-  for_each = { for k, p in local.policies : k => p if var.stage >= 3 }
+  for_each = local.policies
 
   name        = "tofu: ${each.key}"
   description = "Managed by OpenTofu (unifi-infra)"
@@ -143,7 +143,7 @@ resource "unifi_firewall_zone_policy" "this" {
 # Pin order for pairs that mix allows and blocks (every "cannot initiate" pair,
 # and HAOS -> Lutron when HAOS sits in Homelab and the bridge in IoT).
 resource "unifi_firewall_zone_policy_order" "this" {
-  for_each = var.stage < 3 ? {} : {
+  for_each = {
     for pair, keys in local.policy_pairs : pair => keys
     if length(distinct([for k in keys : local.policies[k].action])) > 1
   }

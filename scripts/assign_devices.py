@@ -6,9 +6,9 @@
 
 For each connected client it shows the name, vendor, current network and
 whether it is wired, plus a suggested network (from this config's
-reservations, then the name and vendor: cameras -> Cameras, locks, smart-home gear
-and TVs -> IoT, players your phone controls (Apple TV, HomePod, WiiM, Sonos,
-Chromecast) -> Trusted, servers and VMs -> Homelab, phones and laptops ->
+reservations, then the name and vendor: cameras -> Cameras, smart-home gear and
+TVs -> IoT, devices your phone controls (Apple TV, HomePod, WiiM, Sonos,
+Chromecast, smart locks, Speediance) -> Trusted, servers and VMs -> Homelab, phones and laptops ->
 Trusted, UniFi gear stays on Default, anything unknown -> IoT). Press Enter to accept
 or type another network.
 
@@ -18,8 +18,8 @@ up with the other site files), so reruns only ask about new devices and
 
 Then it shows what it would change and asks first:
   * wired devices: their switch port's native network is set, with the same
-    safety rules as `mise run ports:move` (no uplinks, shared ports, the port
-    this computer is on);
+    safety rules everywhere (no uplinks, shared ports, the port this computer
+    is on);
   * Wi-Fi devices can't be moved per device, so it tells you which Wi-Fi (or
     IoT key) to rejoin them with.
 """
@@ -41,13 +41,12 @@ SHORT = {"t": "Trusted", "i": "IoT", "c": "Cameras", "g": "Guest", "h": "Homelab
 RULES = [
     ("Default", r"ubiquiti|unifi|\bu6\b|\bu7\b|\busw\b|\bucg\b"),
     # Phones and laptops before vendor rules, so "Philips-iPhone" isn't a Philips Hue.
-    # Players your phone controls too (Apple TV, HomePod, WiiM, Sonos, Chromecast): AirPlay,
-    # Cast, UPnP and their apps need them to reach your phone (and use discovery the mDNS
-    # reflector doesn't carry), which the IoT -> Trusted block stops.
+    # Devices you control from a phone app at home go here too (Apple TV, HomePod, WiiM,
+    # Sonos, Chromecast, smart locks, Speediance): AirPlay, Cast, UPnP and their apps need
+    # them to reach your phone (and use discovery the mDNS reflector doesn't carry), which
+    # the IoT -> Trusted block stops. Locks come before cameras: Eufy and Ring make both.
     ("Trusted", r"iphone|ipad|macbook|imac|pixel|galaxy|android|laptop|thinkpad|surface|apple ?tv|appletv|homepod"
-                r"|wiim|linkplay|sonos|chromecast"),
-    # Locks before cameras: Eufy and Ring make both, and a lock is plain IoT.
-    ("IoT", r"\block\b|smart ?lock|deadbolt|\blatch\b"),
+                r"|wiim|linkplay|sonos|chromecast|\block\b|smart ?lock|deadbolt|\blatch\b|speediance|gym ?monster"),
     ("Cameras", r"camera|\bcam\b|doorbell|eufy|homebase|arlo|wyze|reolink|hikvision|dahua|amcrest|blink|\bring\b"),
     ("Homelab", r"proxmox|\bpve|truenas|\bnas\b|synology|qnap|server|docker|k3s|k8s|raspberry|\bpi\b|ubuntu|debian"
                 r"|unraid|homelab|\bvm\b|adguard|pi-?hole"),

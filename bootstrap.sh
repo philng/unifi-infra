@@ -38,8 +38,6 @@ bin/tf init -input=false >/dev/null && echo "initialised"
 step "Encrypted Drive backup remote"
 # Same as `mise run backup:check`: creates the folder on first run and prints
 # rclone's own error if something's wrong.
-bin/tf-env scripts/backup_move.sh || true   # older setups: move backups to the current folder
-bin/tf-env scripts/backup_names.sh || true  # older backups: readable names on Drive
 ok_file="${XDG_CACHE_HOME:-$HOME/.cache}/unifi-infra/backup-check.ok"
 if [ -n "$(find "$ok_file" -mtime -7 2>/dev/null)" ] &&
    [ "$(cat "$ok_file")" = "gdrive:${UNIFI_BACKUP_DRIVE_PATH:-Backups/unifi-infra}" ]; then
@@ -49,16 +47,20 @@ elif ! bin/tf-env scripts/backup_check.sh; then
   echo "Fix it, then check again with: mise run backup:check"
 fi
 
-step "Stage 0: import existing config (read-only)"
-# Another machine may already have done this: pull its site files from Drive.
-[ -f existing_imports.tf ] || bin/tf-env scripts/site_sync.sh restore >/dev/null 2>&1 || true
-if [ ! -f existing_imports.tf ]; then
-  read -rp "MAC of the switch the HomeBase plugs into (Enter to skip): " mac
-  mise run discover -- ${mac:+--homebase-switch-mac "$mac"}
-else
-  # Rerun (read-only) so newer matching rules apply; keeps the HomeBase switch.
-  mise run discover >/dev/null
+step "Site files"
+# The rollout stages are gone: drop a leftover `stage = ...` line and the
+# HomeBase port file so tofu doesn't warn about undeclared variables.
+if [ -f site.auto.tfvars ] && grep -qE '^[[:space:]]*stage[[:space:]]*=' site.auto.tfvars; then
+  sed -i.bak -E '/^[[:space:]]*stage[[:space:]]*=/d' site.auto.tfvars && rm -f site.auto.tfvars.bak
+  echo "removed the old stage setting from site.auto.tfvars"
 fi
+rm -f switch_ports.auto.tfvars.json
+# Another machine may already have set up: pull its site files from Drive.
+[ -f existing_imports.tf ] || bin/tf-env scripts/site_sync.sh restore >/dev/null 2>&1 || true
+
+step "Discover existing config (read-only)"
+# Rerun every time so newer matching rules apply. It only reads the controller.
+mise run discover >/dev/null && echo "discovery files up to date"
 # Generate read-only config for any imported object that has none yet (all of
 # them on the first run), harden it, and add it to existing.generated.tf.
 rm -f existing.generated.new.tf
@@ -73,5 +75,4 @@ rm -f existing.generated.new.tf
 mise run plan
 
 step "Done"
-echo "Review the plan above (at stage 0 it must only import: 0 to add/change/destroy)."
-echo "Then: mise run apply, then mise run verify. Next stages: README, Rollout."
+echo "Review the plan above. If it changes anything you want: mise run apply, then mise run verify."

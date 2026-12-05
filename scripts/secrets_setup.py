@@ -213,9 +213,10 @@ def rotate_wifi(existing, project, dry_run):
             bws("secret", "create", key, wifi_pass(), project, "--note", "Generated Wi-Fi password", "--output", "none")
             print(f"Created {key}")
     if not dry_run:
-        print("\nNew passwords are in Bitwarden. Next (README, Changing a Wi-Fi password):\n"
-              "  mise run plan && mise run apply   # Guest SSID\n"
-              "  mise run wifi:ppsk                # IoT password and Cameras key")
+        print("\nNew passwords are in Bitwarden. Next (README, Changing a Wi-Fi password), one at a time:\n"
+              "  mise run plan\n"
+              "  mise run apply\n"
+              "  mise run wifi:ppsk")
 
 
 def offer_escrow(values):
