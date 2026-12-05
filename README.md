@@ -170,7 +170,16 @@ bookmark, a network share, an integration. The built-in ones are
 `homeassistant.home.arpa`, `caseta.home.arpa` and `adguard.home.arpa`.
 `./bin/tf output addresses` lists every name with its address.
 
-**To add a device,** add one line to `fixed_clients` in `site.auto.tfvars`
+**To add a device,** let the controller fill in its details. This finds the
+connected device named or with hostname `dangerface`, and writes its line to
+`site.auto.tfvars` with its MAC, network and current last octet (add
+`-- --match <pattern>` if its name differs, `--host <n>` to pick the address):
+
+```sh
+mise run fixed:add -- dangerface
+```
+
+Or add the line to `fixed_clients` in `site.auto.tfvars` yourself
 (gitignored, because it holds MACs). The key is its name, `host` is the last
 octet, and `label` (optional) is what the UniFi app shows:
 
@@ -761,6 +770,7 @@ on Default.
 | `scripts/proxmox_tags.py` | sets Proxmox guests' VLAN tags (`mise run proxmox:tags`) |
 | `scripts/proxmox_secret.py` | saves the Proxmox API token in Bitwarden (`mise run secrets:proxmox`) |
 | `scripts/dns_check.py` | lists devices that may be bypassing AdGuard (`mise run dns:check`) |
+| `scripts/fixed_add.py` | writes a device's `fixed_clients` line from the controller (`mise run fixed:add`) |
 | `scripts/adguard_local_dns.py` | makes AdGuard forward `home.arpa` to the gateway (`mise run adguard:local-dns`) |
 | `scripts/adguard_secret.py` | copies the AdGuard login from your vault into Secrets Manager (`mise run secrets:adguard`) |
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
