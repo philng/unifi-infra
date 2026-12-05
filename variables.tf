@@ -125,12 +125,15 @@ variable "adguard" {
     here, or found by discover from a hostname containing "adguard"), it gets a
     fixed IP (default host .53 of the Homelab subnet), every network's DHCP
     hands it out as the DNS server, and IoT, Cameras and Guest may reach it on
-    port 53 only. Set dhcp_dns = false to keep the gateway as DNS.
+    port 53 only. fallback_dns adds each network's gateway as the second DNS
+    server, so names still resolve when AdGuard is down (devices may also use
+    it while AdGuard is up). Set dhcp_dns = false to keep the gateway as DNS.
   EOT
   type = object({
-    mac      = optional(string)
-    ip       = optional(string)
-    dhcp_dns = optional(bool, true)
+    mac          = optional(string)
+    ip           = optional(string)
+    dhcp_dns     = optional(bool, true)
+    fallback_dns = optional(bool, true)
   })
   default = {}
 }

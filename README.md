@@ -78,6 +78,7 @@ Common tasks:
 | Go through every device again | `mise run devices:assign -- --all` |
 | Put new Proxmox guests on their VLAN | `mise run proxmox:tags` |
 | Re-read the controller (new AdGuard box, renamed client) | `mise run discover` |
+| See which devices may be bypassing AdGuard | `mise run dns:check` |
 | Snapshot without applying | `mise run snapshot -- --note "before firmware"` |
 | List backups on Drive | `mise run backup:list` |
 | Everything else | `mise tasks` |
@@ -309,20 +310,44 @@ console, remove `bridge-vlan-aware yes` from `vmbr0` in
 ## AdGuard Home (DNS)
 
 AdGuard Home runs on Homelab with a fixed IP, 192.168.50.53 (`adguard.ip` to
-change). Every managed network's DHCP hands it out as the DNS server, and
+change). Every managed network's DHCP hands it out as the first DNS server,
+with the network's own gateway (e.g. 192.168.20.1 on IoT) as the second, and
 IoT, Cameras and Guest may reach it on port 53 and nothing else on Homelab.
 
 * `discover.py` finds it by a hostname containing "adguard". If yours
   doesn't, set `adguard = { mac = "aa:bb:cc:…" }` in `site.auto.tfvars`.
 * Default (Mgmt) is imported read-only, so its DHCP keeps the gateway as DNS;
   set it in the UniFi app if you want AdGuard there too.
-* DHCP hands out AdGuard as the only DNS server, with no second one, so all
-  DNS depends on AdGuard: if it's down, names stop resolving. A second server
-  such as the gateway would let devices skip AdGuard's blocking whenever they
-  like. To go back to the gateway, set
-  `adguard = { mac = "…", dhcp_dns = false }`.
+* The gateway is there so names still resolve when AdGuard is down. Devices
+  don't strictly try the first server first, though: some spread queries over
+  both, or switch after one slow answer, so part of their lookups skip
+  AdGuard's blocking even while it's up. To hand out AdGuard only (no
+  internet name lookups while it's down), set
+  `adguard = { mac = "…", fallback_dns = false }`. To go back to the gateway
+  alone, set `adguard = { mac = "…", dhcp_dns = false }`.
 * If a device can't reach a cloud service, check AdGuard's *Query Log* for a
   blocked domain before suspecting the firewall.
+
+**Is anything bypassing AdGuard?** This lists the devices connected right
+now that sent AdGuard few or no queries in its stats window (24 hours by
+default). It only reads from AdGuard and the controller. Save AdGuard's URL
+and web UI login in Bitwarden once first:
+
+```sh
+mise run secrets:adguard
+```
+
+```sh
+mise run dns:check
+```
+
+Add `-- --all` to see the query count for every device. A device on the list
+is probably using the gateway (the second DNS server), a hard-coded public
+DNS server (Chromecasts and some TVs use 8.8.8.8), or DNS over HTTPS, or it's
+simply quiet. AdGuard can't see queries that skip it, so this points at
+devices rather than proving where their queries went. Restart a listed device
+so it picks up DNS from DHCP again; if it still doesn't show up, it ignores
+DHCP's DNS.
 
 ## How existing config is protected
 
@@ -415,6 +440,7 @@ it would do).
 | `RCLONE_CONFIG_GDRIVE_*` | `rclone authorize drive` opens a browser for the Google sign-in (scope `drive.file`, which only covers files rclone creates). The token is stored here, so no `rclone.conf` is needed on any machine |
 | `RCLONE_CONFIG_UNIFIBACKUP_*` | crypt remote, with the password and salt run through `rclone obscure` as rclone requires. Its Drive folder isn't a secret: it's `UNIFI_BACKUP_DRIVE_PATH` in `mise.toml` (default `Backups/unifi-infra`) |
 | `PROXMOX_*` | `mise run secrets:proxmox` (see [Proxmox](#proxmox)) |
+| `ADGUARD_URL`, `ADGUARD_USERNAME`, `ADGUARD_PASSWORD` | `mise run secrets:adguard` (see [AdGuard Home](#adguard-home-dns)) |
 
 ### Recovery keys
 
@@ -640,7 +666,8 @@ skipped, and nothing reruns on merge), using the same pinned tools through
   the network plan (VLANs, subnets, mDNS, Guest in Hotspot, Homelab isolation
   policies and their order, SSIDs), Home Assistant on Homelab with the Caséta
   bridge on IoT (allow-before-block ordering), fixed IPs from discovered MACs,
-  subnets following `lan_prefix`, and AdGuard DNS.
+  subnets following `lan_prefix`, and AdGuard DNS with and without the
+  gateway fallback.
 * Python unit tests (`tests/test_*.py`) for the scripts: device suggestions,
   switch-port and Proxmox moves, snapshots, the PPSK keys, the Drive sign-in,
   the recovery-key note and the generated-config hardening.
@@ -675,6 +702,8 @@ on Default.
 | `scripts/move_ports.py` | switch-port helpers shared by `devices:assign`, `proxmox:tags` and `verify` |
 | `scripts/proxmox_tags.py` | sets Proxmox guests' VLAN tags (`mise run proxmox:tags`) |
 | `scripts/proxmox_secret.py` | saves the Proxmox API token in Bitwarden (`mise run secrets:proxmox`) |
+| `scripts/dns_check.py` | lists devices that may be bypassing AdGuard (`mise run dns:check`) |
+| `scripts/adguard_secret.py` | saves the AdGuard login in Bitwarden (`mise run secrets:adguard`) |
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
 | `scripts/verify.py` | read-only check against the controller (`mise run verify`) |
 | `scripts/apply.sh` | snapshot, apply the saved plan, back up site files (`mise run apply`) |

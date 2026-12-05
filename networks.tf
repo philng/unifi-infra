@@ -44,8 +44,9 @@ locals {
 
   # AdGuard is active once its MAC is known.
   adguard_on = local.adguard_mac != null
-  # null leaves each network's DNS setting alone.
-  dhcp_dns = local.adguard_on && var.adguard.dhcp_dns ? [local.adguard_ip] : null
+  # DHCP DNS: AdGuard first, then the network's own gateway (.1) so names still
+  # resolve if AdGuard is down. false leaves each network's DNS setting alone.
+  dhcp_dns_on = local.adguard_on && var.adguard.dhcp_dns
 }
 
 resource "unifi_network" "this" {
@@ -61,7 +62,7 @@ resource "unifi_network" "this" {
   dhcp_start   = cidrhost(each.value.subnet, 6)
   dhcp_stop    = cidrhost(each.value.subnet, 254)
   dhcp_lease   = 86400
-  dhcp_dns     = local.dhcp_dns
+  dhcp_dns     = local.dhcp_dns_on ? concat([local.adguard_ip], var.adguard.fallback_dns ? [cidrhost(each.value.subnet, 1)] : []) : null
 
   multicast_dns = each.value.mdns
   igmp_snooping = true
