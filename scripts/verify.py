@@ -4,8 +4,9 @@
 Reads `tofu output -json expected` on stdin and compares it with the
 controller using GET requests only (it never changes anything):
 networks (VLAN, subnet, mDNS), zone membership, `tofu:` policies being
-present and enabled, SSID -> network mapping, DHCP reservations, device
-assignments and Proxmox guests left on Default. Exits non-zero on any mismatch.
+present and enabled, SSID -> network mapping, DHCP reservations and their
+local DNS names, device assignments and Proxmox guests left on Default. Exits
+non-zero on any mismatch.
 
     mise run verify          # or: ./bin/tf output -json expected | ./bin/tf-env python3 scripts/verify.py
 """
@@ -85,6 +86,10 @@ def main():
         for mac, ip in exp["reservations"].items():
             u = users.get(mac, {})
             check(u.get("use_fixedip") and u.get("fixed_ip") == ip, f"reservation {mac} -> {ip} (got {u.get('fixed_ip')})")
+            name = (exp.get("dns_names") or {}).get(mac)
+            if name:
+                got = u.get("local_dns_record") if u.get("local_dns_record_enabled", True) else None
+                check(got == name, f"local DNS name {name} -> {ip} (got {got})")
             cl = clients.get(mac)
             if cl and cl.get("ip") and cl.get("ip") != ip:
                 name = cl.get("name") or cl.get("hostname") or mac

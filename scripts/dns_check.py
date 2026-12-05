@@ -33,21 +33,29 @@ from unifi_api import Client  # noqa: E402
 
 
 def adguard_get(path):
+    return adguard_call("GET", path)
+
+
+def adguard_call(method, path, data=None):
     url = os.environ.get("ADGUARD_URL", "").rstrip("/")
     user, password = os.environ.get("ADGUARD_USERNAME"), os.environ.get("ADGUARD_PASSWORD")
     if not url or not user or not password:
         sys.exit("Set the AdGuard login in Bitwarden first: mise run secrets:adguard (README, AdGuard Home).")
     auth = base64.b64encode(f"{user}:{password}".encode()).decode()
-    req = urllib.request.Request(url + path, headers={"Authorization": f"Basic {auth}", "Accept": "application/json"})
+    body = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(url + path, data=body, method=method,
+                                 headers={"Authorization": f"Basic {auth}", "Accept": "application/json",
+                                          "Content-Type": "application/json"})
     ctx = ssl.create_default_context()
     if os.environ.get("ADGUARD_INSECURE", "true").lower() in ("1", "true", "yes"):
         ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     try:
         with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
-            return json.load(r)
+            raw = r.read()
+            return json.loads(raw) if raw.strip() else None
     except urllib.error.HTTPError as e:
         hint = " Check the username and password (mise run secrets:adguard)." if e.code in (401, 403) else ""
-        sys.exit(f"AdGuard {path}: HTTP {e.code} {e.reason}.{hint}")
+        sys.exit(f"AdGuard {method} {path}: HTTP {e.code} {e.reason}.{hint}")
     except (urllib.error.URLError, OSError) as e:
         sys.exit(f"AdGuard at {url} isn't reachable: {e}. Is ADGUARD_URL right (mise run secrets:adguard)?")
 

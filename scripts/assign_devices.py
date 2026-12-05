@@ -143,7 +143,7 @@ def main():
         sug, why = suggest(cl, reserved.get(mac), mac in hosts)
         default = saved.get(mac, sug)
         where = "wired" if cl.get("is_wired") else f"Wi-Fi {cl.get('essid') or ''}".strip()
-        print(f"{label(cl)}  [{cl.get('oui') or 'unknown vendor'}, {where}, now {current}]")
+        print(f"{label(cl)}  [{cl.get('mac', '').lower()}, {cl.get('oui') or 'unknown vendor'}, {where}, now {current}]")
         while True:
             answer = move_ports.ask(f"  -> {default} ({why if default == sug else 'saved'}): ")
             if answer is None:
