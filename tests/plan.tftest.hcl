@@ -146,8 +146,8 @@ run "adguard_dns_for_every_network" {
     error_message = "AdGuard gets .53 on Homelab"
   }
   assert {
-    condition     = alltrue([for k, n in unifi_network.this : n.dhcp_dns == tolist(["192.168.50.53"])])
-    error_message = "Every managed network hands out AdGuard as DNS"
+    condition     = unifi_network.this["iot"].dhcp_dns == tolist(["192.168.50.53", "192.168.20.1"]) && unifi_network.this["homelab"].dhcp_dns == tolist(["192.168.50.53", "192.168.50.1"])
+    error_message = "Every managed network hands out AdGuard, then its own gateway, as DNS"
   }
   assert {
     condition = alltrue([for s in ["iot", "cameras", "hotspot"] :
@@ -160,6 +160,17 @@ run "adguard_dns_for_every_network" {
   assert {
     condition     = local.policy_pairs["cameras>homelab"][0] == "cameras-to-adguard-dns" && contains(keys(unifi_firewall_zone_policy_order.this), "hotspot>homelab")
     error_message = "The DNS allow must come before the Cameras/Guest -> Homelab blocks"
+  }
+}
+
+run "adguard_without_fallback" {
+  command = plan
+  variables {
+    adguard = { mac = "aa:bb:cc:00:00:53", fallback_dns = false }
+  }
+  assert {
+    condition     = alltrue([for k, n in unifi_network.this : n.dhcp_dns == tolist(["192.168.50.53"])])
+    error_message = "fallback_dns = false hands out AdGuard only"
   }
 }
 
