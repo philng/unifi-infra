@@ -378,12 +378,21 @@ IoT, Cameras and Guest may reach it on port 53 and nothing else on Homelab.
 
 **Is anything bypassing AdGuard?** This lists the devices connected right
 now that sent AdGuard few or no queries in its stats window (24 hours by
-default). It only reads from AdGuard and the controller. Save AdGuard's URL
-and web UI login in Bitwarden once first:
+default). It only reads from AdGuard and the controller. It needs AdGuard's
+URL and web UI login in Secrets Manager. Copy them there once from your
+personal Bitwarden vault:
 
 ```sh
 mise run secrets:adguard
 ```
+
+It looks for vault logins matching "adguard" (and asks which one if there
+are several), unlocking the vault with `bw` like `secrets:escrow` does, and
+takes the username, password and the item's URL. If nothing matches, or the
+item has no URL, it asks for what's missing. Use
+`mise run secrets:adguard -- --search "<name>"` for an item with another
+name, or `-- --manual` to type everything. Rerun it after you change the
+AdGuard password. Then:
 
 ```sh
 mise run dns:check
@@ -488,7 +497,7 @@ it would do).
 | `RCLONE_CONFIG_GDRIVE_*` | `rclone authorize drive` opens a browser for the Google sign-in (scope `drive.file`, which only covers files rclone creates). The token is stored here, so no `rclone.conf` is needed on any machine |
 | `RCLONE_CONFIG_UNIFIBACKUP_*` | crypt remote, with the password and salt run through `rclone obscure` as rclone requires. Its Drive folder isn't a secret: it's `UNIFI_BACKUP_DRIVE_PATH` in `mise.toml` (default `Backups/unifi-infra`) |
 | `PROXMOX_*` | `mise run secrets:proxmox` (see [Proxmox](#proxmox)) |
-| `ADGUARD_URL`, `ADGUARD_USERNAME`, `ADGUARD_PASSWORD` | `mise run secrets:adguard` (see [AdGuard Home](#adguard-home-dns)) |
+| `ADGUARD_URL`, `ADGUARD_USERNAME`, `ADGUARD_PASSWORD` | `mise run secrets:adguard` copies them from your personal vault (see [AdGuard Home](#adguard-home-dns)) |
 
 ### Recovery keys
 
@@ -753,7 +762,7 @@ on Default.
 | `scripts/proxmox_secret.py` | saves the Proxmox API token in Bitwarden (`mise run secrets:proxmox`) |
 | `scripts/dns_check.py` | lists devices that may be bypassing AdGuard (`mise run dns:check`) |
 | `scripts/adguard_local_dns.py` | makes AdGuard forward `home.arpa` to the gateway (`mise run adguard:local-dns`) |
-| `scripts/adguard_secret.py` | saves the AdGuard login in Bitwarden (`mise run secrets:adguard`) |
+| `scripts/adguard_secret.py` | copies the AdGuard login from your vault into Secrets Manager (`mise run secrets:adguard`) |
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
 | `scripts/verify.py` | read-only check against the controller (`mise run verify`) |
 | `scripts/apply.sh` | snapshot, apply the saved plan, back up site files (`mise run apply`) |
