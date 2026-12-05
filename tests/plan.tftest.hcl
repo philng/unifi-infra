@@ -10,6 +10,9 @@ mock_provider "unifi" {
   mock_data "unifi_ap_group" {
     defaults = { id = "000000000000000000000003" }
   }
+  mock_data "unifi_network" {
+    defaults = { id = "000000000000000000000004", subnet = "192.168.1.1/24" }
+  }
 }
 
 variables {
@@ -127,13 +130,63 @@ run "subnets_follow_lan_prefix" {
   }
 
   assert {
-    condition     = unifi_network.this["iot"].subnet == "10.1.20.1/24" && unifi_network.this["iot"].dhcp_start == "10.1.20.6" && unifi_network.this["cameras"].subnet == "10.1.30.1/24"
+    condition     = unifi_network.this["iot"].subnet == "10.1.20.1/24" && unifi_network.this["iot"].dhcp_start == "10.1.20.100" && unifi_network.this["cameras"].subnet == "10.1.30.1/24"
     error_message = "every network is <lan_prefix>.<VLAN>.0/24"
   }
   assert {
     condition     = unifi_user.reservation["haos"].fixed_ip == "10.1.20.10" && unifi_user.reservation["lutron"].fixed_ip == "10.1.20.11"
     error_message = "reservations follow the IoT subnet"
   }
+}
+
+run "fixed_clients_get_address_and_name" {
+  command = plan
+  variables {
+    client_macs = { haos = "aa:bb:cc:00:00:10", adguard = "aa:bb:cc:00:00:53" }
+    fixed_clients = {
+      files  = { network = "homelab", host = 20, mac = "AA:BB:CC:00:00:20" }
+      pve    = { network = "default", host = 5, mac = "aa:bb:cc:00:00:05", label = "Proxmox host" }
+      kodi-1 = { network = "trusted", host = 30, mac = "aa:bb:cc:00:00:30" }
+    }
+  }
+  assert {
+    condition = (
+      unifi_user.reservation["files"].fixed_ip == "192.168.50.20" &&
+      unifi_user.reservation["files"].local_dns_record == "files.home.arpa" &&
+      unifi_user.reservation["files"].mac == "aa:bb:cc:00:00:20" &&
+      unifi_user.reservation["files"].network_id == unifi_network.this["homelab"].id
+    )
+    error_message = "A fixed client gets <prefix>.<host> on its network and <name>.home.arpa"
+  }
+  assert {
+    condition     = unifi_user.reservation["pve"].fixed_ip == "192.168.1.5" && unifi_user.reservation["pve"].network_id == "000000000000000000000004" && unifi_user.reservation["pve"].name == "Proxmox host"
+    error_message = "A fixed client on Default uses the Default network's subnet and ID"
+  }
+  assert {
+    condition     = unifi_user.reservation["haos"].local_dns_record == "homeassistant.home.arpa" && unifi_user.reservation["adguard"].local_dns_record == "adguard.home.arpa"
+    error_message = "Built-in reservations get DNS names too"
+  }
+  assert {
+    condition     = output.addresses.fixed["files.home.arpa"] == "192.168.50.20" && output.expected.dns_names["aa:bb:cc:00:00:20"] == "files.home.arpa" && output.expected.local_dns.gateway == "192.168.50.1"
+    error_message = "Outputs list the names for verify and adguard:local-dns"
+  }
+}
+
+run "fixed_client_address_clash_fails" {
+  command = plan
+  variables {
+    client_macs   = { haos = "aa:bb:cc:00:00:10" }
+    fixed_clients = { clash = { network = "iot", host = 10, mac = "aa:bb:cc:00:00:99" } }
+  }
+  expect_failures = [unifi_user.reservation]
+}
+
+run "fixed_client_host_in_dhcp_pool_rejected" {
+  command = plan
+  variables {
+    fixed_clients = { pool = { network = "iot", host = 150, mac = "aa:bb:cc:00:00:98" } }
+  }
+  expect_failures = [var.fixed_clients]
 }
 
 run "adguard_dns_for_every_network" {

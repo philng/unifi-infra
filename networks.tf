@@ -59,7 +59,7 @@ resource "unifi_network" "this" {
   subnet = "${cidrhost(each.value.subnet, 1)}/${split("/", each.value.subnet)[1]}"
 
   dhcp_enabled = true
-  dhcp_start   = cidrhost(each.value.subnet, 6)
+  dhcp_start   = cidrhost(each.value.subnet, 100) # .2-.99 stay free for fixed addresses (clients.tf)
   dhcp_stop    = cidrhost(each.value.subnet, 254)
   dhcp_lease   = 86400
   dhcp_dns     = local.dhcp_dns_on ? concat([local.adguard_ip], var.adguard.fallback_dns ? [cidrhost(each.value.subnet, 1)] : []) : null

@@ -77,6 +77,7 @@ Common tasks:
 | Put a new device on the right network | `mise run devices:assign` |
 | Go through every device again | `mise run devices:assign -- --all` |
 | Put new Proxmox guests on their VLAN | `mise run proxmox:tags` |
+| Give a device a fixed address and name | one line in `fixed_clients`, see [Fixed addresses and names](#fixed-addresses-and-names) |
 | Re-read the controller (new AdGuard box, renamed client) | `mise run discover` |
 | See which devices may be bypassing AdGuard | `mise run dns:check` |
 | Snapshot without applying | `mise run snapshot -- --note "before firmware"` |
@@ -150,21 +151,65 @@ allows return traffic only, and `tofu: <a>-to-<b>` after it blocks the rest. So
 replies to connections opened from the other side still get through. You can
 see the result in the UniFi app under *Settings → Security → Zone Matrix*.
 
-### Fixed IPs
+### Fixed addresses and names
 
-Home Assistant (192.168.20.10), the Caséta bridge (192.168.20.11) and AdGuard
-Home (192.168.50.53) get DHCP reservations keyed by MAC, so their addresses
-never change and the policies above stay correct. `discover.py` finds them by
-hostname (`homeassistant…`, `lutron…`/`caseta…`, `…adguard…`) and writes the
-MACs to `clients.auto.tfvars.json`. If it can't find one, or finds several, it
-says so; then set `mac` in `site.auto.tfvars` (gitignored):
+Every network uses the same pattern, so an address tells you what it is:
+
+| Last octet | Used for |
+|---|---|
+| .1 | the gateway |
+| .2 to .9 | network gear |
+| .10 to .49 | fixed devices: Home Assistant .10 and the Caséta bridge .11 on IoT, then your own |
+| .50 to .99 | spare fixed addresses; AdGuard Home is .53 on Homelab (53 is the DNS port) |
+| .100 to .254 | DHCP pool for everything else |
+
+Each fixed device gets a DHCP reservation keyed by MAC and a local DNS name,
+`<name>.home.arpa` (`home.arpa` is the domain set aside for home networks).
+Use the name, not the address, when you point something at a device: a
+bookmark, a network share, an integration. The built-in ones are
+`homeassistant.home.arpa`, `caseta.home.arpa` and `adguard.home.arpa`.
+`./bin/tf output addresses` lists every name with its address.
+
+**To add a device,** add one line to `fixed_clients` in `site.auto.tfvars`
+(gitignored, because it holds MACs). The key is its name, `host` is the last
+octet, and `label` (optional) is what the UniFi app shows:
+
+```hcl
+fixed_clients = {
+  files = { network = "homelab", host = 20, mac = "aa:bb:cc:dd:ee:ff" }
+  pve   = { network = "default", host = 5, mac = "aa:bb:cc:dd:ee:00", label = "Proxmox host" }
+}
+```
+
+That gives `files.home.arpa` at 192.168.50.20 and `pve.home.arpa` at
+192.168.1.5. `network` is `trusted`, `iot`, `cameras`, `guest`, `homelab` or
+`default`, and `host` must be from 2 to 99. A plan that gives two devices the
+same address fails and names the clash. Then plan and apply as usual, and
+restart the device (or reconnect it) so it picks up its address. `mise run
+devices:assign` shows each device's MAC.
+
+The gateway answers these names. AdGuard is the first DNS server on every
+network, so it has to pass `home.arpa` on to the gateway. Set that up once
+(it adds one upstream rule in AdGuard and keeps the others; the AdGuard login
+comes from [AdGuard Home](#adguard-home-dns)):
+
+```sh
+mise run adguard:local-dns
+```
+
+Home Assistant, the Caséta bridge and AdGuard are found automatically:
+`discover.py` matches them by hostname (`homeassistant…`, `lutron…`/
+`caseta…`, `…adguard…`) and writes their MACs to `clients.auto.tfvars.json`.
+If it can't find one, or finds several, it says so; then set `mac` in
+`site.auto.tfvars`:
 
 ```hcl
 haos = { zone = "iot", mac = "aa:bb:cc:dd:ee:ff" }
 ```
 
-`mise run verify` fails if a reserved device is connected with a different
-address, for example a device with a fixed IP set on the device itself.
+`mise run verify` fails if a fixed device is connected with a different
+address (for example one with a fixed IP set on the device itself) or is
+missing its name.
 
 ### mDNS reflector
 
@@ -666,7 +711,8 @@ skipped, and nothing reruns on merge), using the same pinned tools through
   the network plan (VLANs, subnets, mDNS, Guest in Hotspot, Homelab isolation
   policies and their order, SSIDs), Home Assistant on Homelab with the Caséta
   bridge on IoT (allow-before-block ordering), fixed IPs from discovered MACs,
-  subnets following `lan_prefix`, and AdGuard DNS with and without the
+  subnets following `lan_prefix`, fixed addresses and names (including
+  clashes and out-of-range hosts), and AdGuard DNS with and without the
   gateway fallback.
 * Python unit tests (`tests/test_*.py`) for the scripts: device suggestions,
   switch-port and Proxmox moves, snapshots, the PPSK keys, the Drive sign-in,
@@ -703,6 +749,7 @@ on Default.
 | `scripts/proxmox_tags.py` | sets Proxmox guests' VLAN tags (`mise run proxmox:tags`) |
 | `scripts/proxmox_secret.py` | saves the Proxmox API token in Bitwarden (`mise run secrets:proxmox`) |
 | `scripts/dns_check.py` | lists devices that may be bypassing AdGuard (`mise run dns:check`) |
+| `scripts/adguard_local_dns.py` | makes AdGuard forward `home.arpa` to the gateway (`mise run adguard:local-dns`) |
 | `scripts/adguard_secret.py` | saves the AdGuard login in Bitwarden (`mise run secrets:adguard`) |
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
 | `scripts/verify.py` | read-only check against the controller (`mise run verify`) |

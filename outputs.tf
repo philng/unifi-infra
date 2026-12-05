@@ -4,6 +4,7 @@ output "network_ids" {
 
 output "addresses" {
   value = {
+    fixed   = { for k, r in local.reservations : "${r.dns}.${var.local_domain}" => r.ip }
     subnets = local.network_subnets
     haos    = local.haos_ip
     lutron  = local.lutron_ip
@@ -42,7 +43,12 @@ output "expected" {
       { for k, w in local.wlans : w.name => local.networks[w.network].name },
       { "${var.ssid_base}-IoT" = local.networks["iot"].name },
     )
-    reservations       = { for k, r in local.reservations : lower(r.mac) => r.ip }
+    reservations = { for k, r in local.reservations : lower(r.mac) => r.ip }
+    dns_names    = { for k, r in local.reservations : lower(r.mac) => "${r.dns}.${var.local_domain}" }
+    local_dns = {
+      domain  = var.local_domain
+      gateway = cidrhost(local.network_subnets["homelab"], 1)
+    }
     device_assignments = { for mac, net in var.device_assignments : lower(mac) => net }
   }
 }

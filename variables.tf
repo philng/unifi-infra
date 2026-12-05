@@ -138,6 +138,39 @@ variable "adguard" {
   default = {}
 }
 
+variable "fixed_clients" {
+  description = <<-EOT
+    Devices that get a fixed address and a local DNS name, one line each, in
+    site.auto.tfvars (MACs stay out of git). The key is the DNS name:
+      files = { network = "homelab", host = 20, mac = "aa:bb:cc:dd:ee:ff" }
+    gives 192.168.50.20 and files.home.arpa. network is trusted, iot, cameras,
+    guest, homelab or default; host is the last octet, 2-99 (.100 and up is
+    the DHCP pool). label is the name shown in the UniFi app (default: the key).
+  EOT
+  type = map(object({
+    network = string
+    host    = number
+    mac     = string
+    label   = optional(string)
+  }))
+  default = {}
+  validation {
+    condition = alltrue([for k, c in var.fixed_clients :
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", k)) &&
+      contains(["trusted", "iot", "cameras", "guest", "homelab", "default"], c.network) &&
+      c.host >= 2 && c.host <= 99 && floor(c.host) == c.host &&
+      can(regex("^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$", c.mac))
+    ])
+    error_message = "Each fixed_clients key must be a DNS label (a-z, 0-9, -), network one of trusted, iot, cameras, guest, homelab, default, host a whole number from 2 to 99, and mac like aa:bb:cc:dd:ee:ff."
+  }
+}
+
+variable "local_domain" {
+  description = "Domain for local DNS names (<name>.home.arpa). home.arpa is reserved for home networks (RFC 8375)."
+  type        = string
+  default     = "home.arpa"
+}
+
 variable "client_macs" {
   description = <<-EOT
     MACs of clients that get a fixed IP, keyed haos / lutron / adguard. Written by
