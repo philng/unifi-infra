@@ -20,5 +20,24 @@ class Keys(unittest.TestCase):
         self.assertFalse(wlan_ppsk.has_keys({"private_preshared_keys_enabled": True, "private_preshared_keys": WANTED[:1]}, WANTED))
 
 
+class Band(unittest.TestCase):
+    OK = {"private_preshared_keys_enabled": True, "private_preshared_keys": WANTED}
+
+    def test_band_ok(self):
+        self.assertTrue(wlan_ppsk.band_ok({"wlan_bands": ["2g"], "wlan_band": "both"}))
+        self.assertTrue(wlan_ppsk.band_ok({"wlan_band": "2g"}))
+        self.assertFalse(wlan_ppsk.band_ok({"wlan_bands": ["2g", "5g"]}))
+        self.assertFalse(wlan_ppsk.band_ok({"wlan_band": "both", "wlan_bands": []}))
+
+    def test_changes_sends_only_what_differs(self):
+        self.assertEqual(wlan_ppsk.changes(dict(self.OK, wlan_bands=["2g"]), WANTED), {})
+        self.assertEqual(wlan_ppsk.changes(dict(self.OK, wlan_bands=["2g", "5g"]), WANTED), wlan_ppsk.BAND_2G)
+        both = wlan_ppsk.changes({"wlan_band": "both"}, WANTED)
+        self.assertEqual(both["private_preshared_keys"], WANTED)
+        self.assertEqual(both["wlan_band"], "2g")
+        keys_only = wlan_ppsk.changes({"wlan_bands": ["2g"]}, WANTED)
+        self.assertNotIn("wlan_band", keys_only)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -135,7 +135,7 @@ description = "Snapshot the controller, apply the plan saved by `mise run plan`,
 run = "scripts/apply.sh"
 
 [tasks."wifi:ppsk"]
-description = "Put the Cameras key (PPSK) on the IoT SSID through the controller API; idempotent"
+description = "Put the Cameras key (PPSK) on the IoT SSID and keep it 2.4 GHz only, through the controller API; idempotent"
 run = "./bin/tf-env python3 scripts/wlan_ppsk.py"
 
 [tasks."devices:assign"]
