@@ -29,5 +29,12 @@ class Report(unittest.TestCase):
         self.assertEqual([(r[1], r[3]) for r in suspects], [("TV box", 0)])
 
 
+class BaseUrl(unittest.TestCase):
+    def test_strips_paths(self):
+        self.assertEqual(dns_check.base_url("http://192.168.50.53/login.html"), "http://192.168.50.53")
+        self.assertEqual(dns_check.base_url("https://adguard.home.arpa:3000/#settings"), "https://adguard.home.arpa:3000")
+        self.assertEqual(dns_check.base_url("http://192.168.50.53/"), "http://192.168.50.53")
+
+
 if __name__ == "__main__":
     unittest.main()
