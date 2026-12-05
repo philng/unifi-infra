@@ -32,32 +32,77 @@ sys.path.insert(0, os.path.dirname(__file__))
 from unifi_api import Client  # noqa: E402
 
 
-def adguard_get(path):
-    return adguard_call("GET", path)
+def base_url(url):
+    """scheme://host[:port] from what was saved, so a copied link like .../login.html still works."""
+    u = urllib.parse.urlparse((url or "").strip())
+    return f"{u.scheme}://{u.netloc}" if u.scheme and u.netloc else (url or "").rstrip("/")
+
+
+class AdGuard:
+    """AdGuard Home API client. Tries HTTP basic auth first, then a session login
+    (/control/login), which some versions and reverse proxies need instead."""
+
+    def __init__(self):
+        self.url = base_url(os.environ.get("ADGUARD_URL"))
+        self.user, self.password = os.environ.get("ADGUARD_USERNAME"), os.environ.get("ADGUARD_PASSWORD")
+        if not self.url or not self.user or not self.password:
+            sys.exit("Set the AdGuard login in Bitwarden first: mise run secrets:adguard (README, AdGuard Home).")
+        ctx = ssl.create_default_context()
+        if os.environ.get("ADGUARD_INSECURE", "true").lower() in ("1", "true", "yes"):
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+        self.ctx = ctx
+        auth = base64.b64encode(f"{self.user}:{self.password}".encode()).decode()
+        self.headers = {"Authorization": f"Basic {auth}", "Accept": "application/json",
+                        "Content-Type": "application/json"}
+        self.cookie = None
+
+    def _open(self, method, path, data=None):
+        headers = dict(self.headers)
+        if self.cookie:
+            headers.pop("Authorization", None)
+            headers["Cookie"] = self.cookie
+        body = json.dumps(data).encode() if data is not None else None
+        req = urllib.request.Request(self.url + path, data=body, method=method, headers=headers)
+        return urllib.request.urlopen(req, context=self.ctx, timeout=30)
+
+    def login(self):
+        """Session login; True if AdGuard accepted the username and password."""
+        try:
+            with self._open("POST", "/control/login", {"name": self.user, "password": self.password}) as r:
+                cookies = [c.split(";", 1)[0] for c in r.headers.get_all("Set-Cookie") or []]
+        except urllib.error.HTTPError:
+            return False
+        self.cookie = "; ".join(cookies) or None
+        return bool(self.cookie)
+
+    def call(self, method, path, data=None):
+        for attempt in (1, 2):
+            try:
+                with self._open(method, path, data) as r:
+                    raw = r.read()
+                    return json.loads(raw) if raw.strip() else None
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403) and attempt == 1 and not self.cookie and self.login():
+                    continue
+                hint = (f" AdGuard at {self.url} rejected the login for user {self.user!r}: check that you can sign "
+                        "in to its web UI with the same username and password, then rerun mise run "
+                        "secrets:adguard (pick that item, or add -- --manual).") if e.code in (401, 403) else ""
+                sys.exit(f"AdGuard {method} {path}: HTTP {e.code} {e.reason}.{hint}")
+            except (urllib.error.URLError, OSError) as e:
+                sys.exit(f"AdGuard at {self.url} isn't reachable: {e}. Is ADGUARD_URL right (mise run secrets:adguard)?")
+
+
+_client = None
 
 
 def adguard_call(method, path, data=None):
-    url = os.environ.get("ADGUARD_URL", "").rstrip("/")
-    user, password = os.environ.get("ADGUARD_USERNAME"), os.environ.get("ADGUARD_PASSWORD")
-    if not url or not user or not password:
-        sys.exit("Set the AdGuard login in Bitwarden first: mise run secrets:adguard (README, AdGuard Home).")
-    auth = base64.b64encode(f"{user}:{password}".encode()).decode()
-    body = json.dumps(data).encode() if data is not None else None
-    req = urllib.request.Request(url + path, data=body, method=method,
-                                 headers={"Authorization": f"Basic {auth}", "Accept": "application/json",
-                                          "Content-Type": "application/json"})
-    ctx = ssl.create_default_context()
-    if os.environ.get("ADGUARD_INSECURE", "true").lower() in ("1", "true", "yes"):
-        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-    try:
-        with urllib.request.urlopen(req, context=ctx, timeout=30) as r:
-            raw = r.read()
-            return json.loads(raw) if raw.strip() else None
-    except urllib.error.HTTPError as e:
-        hint = " Check the username and password (mise run secrets:adguard)." if e.code in (401, 403) else ""
-        sys.exit(f"AdGuard {method} {path}: HTTP {e.code} {e.reason}.{hint}")
-    except (urllib.error.URLError, OSError) as e:
-        sys.exit(f"AdGuard at {url} isn't reachable: {e}. Is ADGUARD_URL right (mise run secrets:adguard)?")
+    global _client
+    _client = _client or AdGuard()
+    return _client.call(method, path, data)
+
+
+def adguard_get(path):
+    return adguard_call("GET", path)
 
 
 def query_counts(stats):
@@ -98,7 +143,7 @@ def main():
     clients = [dict(cl, network=names.get(cl.get("network_id")) or cl.get("network"))
                for cl in c.get(c.v1 + "/stat/sta")]
     counts = query_counts(adguard_get("/control/stats"))
-    adguard_host = urllib.parse.urlparse(os.environ.get("ADGUARD_URL", "")).hostname
+    adguard_host = urllib.parse.urlparse(base_url(os.environ.get("ADGUARD_URL"))).hostname
     rows, suspects = report(clients, counts, networks, skip_ips={adguard_host}, quiet_below=a.quiet_below)
 
     print(f"{len(rows)} devices connected on networks that use AdGuard; "
