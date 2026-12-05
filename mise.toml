@@ -151,7 +151,7 @@ description = "Set Proxmox guests' VLAN tags from devices:assign / reservations 
 run = "./bin/tf output -json expected | ./bin/tf-env python3 scripts/proxmox_tags.py"
 
 [tasks."secrets:adguard"]
-description = "Save the AdGuard Home URL and login in Bitwarden (for dns:check)"
+description = "Copy the AdGuard Home login from your personal Bitwarden vault into Secrets Manager (for dns:check, adguard:local-dns)"
 run = "./bin/bws-creds python3 scripts/adguard_secret.py"
 
 [tasks."dns:check"]
