@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # SSIDs from the network plan.
 #   "<ssid_base>"        -> Trusted, WPA2/WPA3 transition, visible
-#   "<ssid_base>-IoT"    -> IoT, WPA2. The plan wants a second password (PPSK) that
+#   "<ssid_base>-IoT"    -> IoT, WPA2, 2.4 GHz only. The plan wants a second password (PPSK) that
 #                   lands clients on Cameras. The provider has no PPSK support,
 #                   so `mise run wifi:ppsk` (scripts/wlan_ppsk.py) sets it through
 #                   the API after the SSID exists; this resource then ignores
@@ -49,10 +49,12 @@ resource "unifi_wlan" "home_iot" {
   user_group_id = data.unifi_user_group.default.id
   ap_group_ids  = [data.unifi_ap_group.default.id]
 
-  # Plain WPA2: many IoT devices cannot join WPA3 or PMF networks.
+  # Plain WPA2 on 2.4 GHz only: many IoT devices cannot join WPA3 or PMF
+  # networks, and some fail when the same SSID is also on 5 GHz. Only used at
+  # creation (ignore_changes below); `mise run wifi:ppsk` keeps the band set.
   wpa3_support = false
   pmf_mode     = "disabled"
-  wlan_bands   = ["2g", "5g"]
+  wlan_bands   = ["2g"]
 
   lifecycle {
     prevent_destroy = true

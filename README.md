@@ -106,6 +106,7 @@ changed. `./bin/tf output addresses` prints the actual values.
 * `<SSID>` → Trusted (WPA2/WPA3).
 * `<SSID>-IoT` → IoT with the IoT password, or Cameras with the Cameras key
   (see [Cameras key on the IoT Wi-Fi](#cameras-key-on-the-iot-wi-fi)).
+  2.4 GHz only.
 * `<SSID>-Guest` → Guest.
 
 ### Which network for a device
@@ -214,16 +215,20 @@ Then it shows what it would change and asks first:
 `<SSID>-IoT` has two passwords (private pre-shared keys): the IoT password
 (`TF_VAR_wifi_passphrase_iot`) puts a device on IoT, and the Cameras key
 (`WIFI_PPSK_CAMERAS`) puts it on Cameras. The provider can't manage these
-keys, so a script sets them through the controller API:
+keys, so a script sets them through the controller API. It also keeps the
+SSID on 2.4 GHz only, because most smart devices are 2.4 GHz only and some
+fail to join or keep dropping when the same SSID is on 5 GHz too:
 
 ```sh
 mise run wifi:ppsk
 ```
 
-It keeps any other keys you added, and is safe to rerun. If the console
-refuses, it says so: add the key in the UniFi app under *WiFi → <SSID>-IoT →
-Private Pre-Shared Keys* instead. OpenTofu ignores `<SSID>-IoT` after
-creating it, so it can never strip the keys.
+It sends only what differs, keeps any other keys you added, and is safe to
+rerun. Devices on `<SSID>-IoT` reconnect within a minute or so when the band
+changes. If the console refuses, it says so: set it in the UniFi app under
+*WiFi → <SSID>-IoT* instead (*Private Pre-Shared Keys*, *WiFi Band*).
+OpenTofu ignores `<SSID>-IoT` after creating it, so it can never strip the
+keys; that's why the band is set by this script and not by `mise run apply`.
 
 ## Changing a Wi-Fi password
 
@@ -311,8 +316,11 @@ IoT, Cameras and Guest may reach it on port 53 and nothing else on Homelab.
   doesn't, set `adguard = { mac = "aa:bb:cc:…" }` in `site.auto.tfvars`.
 * Default (Mgmt) is imported read-only, so its DHCP keeps the gateway as DNS;
   set it in the UniFi app if you want AdGuard there too.
-* All DNS depends on AdGuard: if it's down, names stop resolving. To go back
-  to the gateway, set `adguard = { mac = "…", dhcp_dns = false }`.
+* DHCP hands out AdGuard as the only DNS server, with no second one, so all
+  DNS depends on AdGuard: if it's down, names stop resolving. A second server
+  such as the gateway would let devices skip AdGuard's blocking whenever they
+  like. To go back to the gateway, set
+  `adguard = { mac = "…", dhcp_dns = false }`.
 * If a device can't reach a cloud service, check AdGuard's *Query Log* for a
   blocked domain before suspecting the firewall.
 
