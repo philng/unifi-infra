@@ -145,7 +145,7 @@ run "fixed_clients_get_address_and_name" {
     client_macs = { haos = "aa:bb:cc:00:00:10", adguard = "aa:bb:cc:00:00:53" }
     fixed_clients = {
       files  = { network = "homelab", host = 20, mac = "AA:BB:CC:00:00:20" }
-      pve    = { network = "default", host = 5, mac = "aa:bb:cc:00:00:05", label = "Proxmox host" }
+      pve    = { network = "default", host = 211, mac = "aa:bb:cc:00:00:05", label = "Proxmox host" }
       kodi-1 = { network = "trusted", host = 30, mac = "aa:bb:cc:00:00:30" }
     }
   }
@@ -159,7 +159,7 @@ run "fixed_clients_get_address_and_name" {
     error_message = "A fixed client gets <prefix>.<host> on its network and <name>.home.arpa"
   }
   assert {
-    condition     = unifi_user.reservation["pve"].fixed_ip == "192.168.1.5" && unifi_user.reservation["pve"].network_id == "000000000000000000000004" && unifi_user.reservation["pve"].name == "Proxmox host"
+    condition     = unifi_user.reservation["pve"].fixed_ip == "192.168.1.211" && unifi_user.reservation["pve"].network_id == "000000000000000000000004" && unifi_user.reservation["pve"].name == "Proxmox host"
     error_message = "A fixed client on Default uses the Default network's subnet and ID"
   }
   assert {

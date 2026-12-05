@@ -145,7 +145,10 @@ variable "fixed_clients" {
       files = { network = "homelab", host = 20, mac = "aa:bb:cc:dd:ee:ff" }
     gives 192.168.50.20 and files.home.arpa. network is trusted, iot, cameras,
     guest, homelab or default; host is the last octet, 2-99 (.100 and up is
-    the DHCP pool). label is the name shown in the UniFi app (default: the key).
+    the DHCP pool). On default, whose DHCP pool the console manages, any host
+    from 2 to 254 is allowed, so a device with a static IP there (like the
+    Proxmox host) can keep it. label is the name shown in the UniFi app
+    (default: the key).
   EOT
   type = map(object({
     network = string
@@ -158,10 +161,10 @@ variable "fixed_clients" {
     condition = alltrue([for k, c in var.fixed_clients :
       can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", k)) &&
       contains(["trusted", "iot", "cameras", "guest", "homelab", "default"], c.network) &&
-      c.host >= 2 && c.host <= 99 && floor(c.host) == c.host &&
+      c.host >= 2 && c.host <= (c.network == "default" ? 254 : 99) && floor(c.host) == c.host &&
       can(regex("^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$", c.mac))
     ])
-    error_message = "Each fixed_clients key must be a DNS label (a-z, 0-9, -), network one of trusted, iot, cameras, guest, homelab, default, host a whole number from 2 to 99, and mac like aa:bb:cc:dd:ee:ff."
+    error_message = "Each fixed_clients key must be a DNS label (a-z, 0-9, -), network one of trusted, iot, cameras, guest, homelab, default, host a whole number from 2 to 99 (2 to 254 on default), and mac like aa:bb:cc:dd:ee:ff."
   }
 }
 
