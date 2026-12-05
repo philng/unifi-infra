@@ -21,7 +21,8 @@ def client(mac, port, ip="192.168.1.50", wired=True):
 
 class Plan(unittest.TestCase):
     def run_plan(self, clients, reservations, admin_ip=None, devices=(DEV,)):
-        return move_ports.plan(reservations, clients, list(devices), NETS, admin_ip)
+        targets = {mac: move_ports.network_for(ip, NETS) for mac, ip in reservations.items()}
+        return move_ports.plan_targets(targets, clients, list(devices), admin_ip)
 
     def test_moves_single_wired_client(self):
         changes, _ = self.run_plan([client("aa:bb:cc:00:00:11", 3)], {"aa:bb:cc:00:00:11": "192.168.20.11"})

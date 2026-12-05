@@ -7,17 +7,16 @@
                                 instead of duplicating.
   existing_imports.tf           import blocks for everything else, imported
                                 read-only as unifi_<type>.existing_<name>.
-  clients.auto.tfvars.json      MACs of Home Assistant and the Lutron bridge,
-                                found by hostname, for their DHCP reservations.
-  switch_ports.auto.tfvars.json existing port overrides on the HomeBase switch
-                                (only with --homebase-switch-mac).
+  clients.auto.tfvars.json      MACs of Home Assistant, the Lutron bridge and
+                                AdGuard, found by hostname, for their DHCP
+                                reservations.
   discovery/summary.txt         human-readable inventory (gitignored).
 
 It never writes to the controller: only HTTP GETs are issued.
 
 Env: UNIFI_API (e.g. https://192.168.1.1), UNIFI_API_KEY or UNIFI_USERNAME/PASSWORD, optional UNIFI_SITE,
 UNIFI_INSECURE=true. Run it through `bws run` so the key never touches disk:
-    ./bin/tf-env python3 scripts/discover.py [--homebase-switch-mac aa:bb:..]
+    ./bin/tf-env python3 scripts/discover.py
 """
 import argparse
 import json
@@ -49,8 +48,8 @@ def slug(name, used):
 def match_networks(candidates, vlan_map):
     """Map existing networks (network, vlan) to plan keys: by name first
     (case-insensitive), then by VLAN for plan networks still unmatched. So an
-    existing "IoT" on VLAN 30 is adopted as IoT (and moved to VLAN 20 at stage
-    2), not as Cameras. The untagged Default LAN is never matched."""
+    existing "IoT" on VLAN 30 is adopted as IoT (and moved to VLAN 20), not as
+    Cameras. The untagged Default LAN is never matched."""
     out, taken = {}, set()
     for n, vlan in candidates:
         key = PLAN_NETWORK_NAMES.get((n.get("name") or "").strip().lower())
@@ -65,7 +64,6 @@ def match_networks(candidates, vlan_map):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--homebase-switch-mac", help="MAC of the switch the HomeBase plugs into")
     ap.add_argument("--ssid-base", default=os.environ.get("TF_VAR_ssid_base"),
                     help="main SSID name (default: TF_VAR_ssid_base from Bitwarden)")
     ap.add_argument("--homelab-vlan", type=int, default=50)
@@ -96,7 +94,7 @@ def main():
         sys.exit("Main SSID name unknown: set TF_VAR_ssid_base in Bitwarden (mise run secrets:setup).")
     ssid_map = {a.ssid_base: "home", f"{a.ssid_base}-IoT": "home_iot", f"{a.ssid_base}-Guest": "home_guest"}
 
-    discovered = {"networks": {}, "zones": {}, "wlans": {}, "policies": {}, "network_subnets": {}, "network_vlans": {}}
+    discovered = {"networks": {}, "zones": {}, "wlans": {}, "policies": {}}
     lan_prefix = None
     existing = []  # (resource_type, name, id, label)
     used = set()
@@ -120,17 +118,13 @@ def main():
         key = matches.get(n["_id"])
         if key:
             discovered["networks"][key] = n["_id"]
-            if n.get("ip_subnet"):
-                discovered["network_subnets"][key] = n["ip_subnet"]
-            if vlan:
-                discovered["network_vlans"][key] = vlan
         else:
             existing.append(("unifi_network", slug(n.get("name"), used), n["_id"], n.get("name")))
 
     prefix = lan_prefix or "192.168"
     taken = {n.get("ip_subnet", "").rsplit(".", 1)[0] for n in networks if n.get("ip_subnet")}
     for v, k in vlan_map.items():
-        if k not in discovered["network_subnets"] and f"{prefix}.{v}" in taken:
+        if k not in discovered["networks"] and f"{prefix}.{v}" in taken:
             print(f"warning: {prefix}.{v}.0/24 for {k} is already used by another network; set its subnet explicitly", file=sys.stderr)
 
     summary.append("WLANS")
@@ -166,29 +160,8 @@ def main():
             existing.append(("unifi_firewall_zone_policy", slug(name, used), pid, name))
 
     summary.append("DEVICES")
-    switch_ports = None
     for d in devices:
         summary.append(f"  {d['_id']}  {d.get('name')!r:28} mac={d.get('mac')} model={d.get('model')} type={d.get('type')}")
-        if a.homebase_switch_mac and d.get("mac", "").lower() == a.homebase_switch_mac.lower():
-            discovered["homebase_switch_id"] = d["_id"]
-            switch_ports = {}
-            for o in d.get("port_overrides", []):
-                entry = {
-                    "name": o.get("name"),
-                    "native_networkconf_id": o.get("native_networkconf_id"),
-                    "forward": o.get("forward"),
-                    "port_profile_id": o.get("portconf_id"),
-                    "poe_mode": o.get("poe_mode"),
-                    "op_mode": o.get("op_mode"),
-                    "setting_preference": o.get("setting_preference"),
-                    "tagged_vlan_mgmt": o.get("tagged_vlan_mgmt"),
-                    "excluded_network_ids": o.get("excluded_networkconf_ids"),
-                    "voice_networkconf_id": o.get("voice_networkconf_id"),
-                    "aggregate_num_ports": o.get("aggregate_num_ports"),
-                }
-                switch_ports[str(o["port_idx"])] = {k: v for k, v in entry.items() if v not in (None, "", [])}
-    if a.homebase_switch_mac and switch_ports is None:
-        sys.exit(f"No device with MAC {a.homebase_switch_mac} found.")
 
     summary.append("RESERVATION CLIENTS")
     client_macs = {}
@@ -206,15 +179,6 @@ def main():
 
     out = os.path.abspath(a.out_dir)
     os.makedirs(os.path.join(out, "discovery"), exist_ok=True)
-    if not a.homebase_switch_mac:
-        # Rerun without the MAC (e.g. from bootstrap): keep what an earlier run found.
-        try:
-            with open(os.path.join(out, "discovered.auto.tfvars.json")) as f:
-                prev = json.load(f).get("discovered", {}).get("homebase_switch_id")
-            if prev:
-                discovered["homebase_switch_id"] = prev
-        except (OSError, ValueError):
-            pass
     with open(os.path.join(out, "discovered.auto.tfvars.json"), "w") as f:
         tfvars = {"discovered": discovered}
         if lan_prefix:
@@ -229,16 +193,11 @@ def main():
     with open(os.path.join(out, "clients.auto.tfvars.json"), "w") as f:
         json.dump({"client_macs": client_macs}, f, indent=2)
         f.write("\n")
-    if switch_ports is not None:
-        with open(os.path.join(out, "switch_ports.auto.tfvars.json"), "w") as f:
-            json.dump({"existing_port_overrides": switch_ports}, f, indent=2)
-            f.write("\n")
     with open(os.path.join(out, "discovery", "summary.txt"), "w") as f:
         f.write("\n".join(summary) + "\n")
 
     print("\n".join(summary))
-    print(f"\nNetworks use {lan_prefix or '192.168 (default)'}.<VLAN>.0/24. Existing ones keep their VLAN and subnet "
-          "at stage 1 and move to that at stage 2.")
+    print(f"\nNetworks use {lan_prefix or '192.168 (default)'}.<VLAN>.0/24.")
     print(f"Adopted into managed config: {json.dumps(discovered)}")
     print(f"Reservation MACs: {json.dumps(client_macs)}")
     print(f"Imported read-only: {len(existing)} objects -> existing_imports.tf")

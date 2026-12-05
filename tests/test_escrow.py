@@ -1,11 +1,10 @@
-"""Offline tests for secrets_escrow.py and set_stage.py (no bw, bws or network)."""
+"""Offline tests for secrets_escrow.py (no bw, bws or network)."""
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import secrets_escrow as e  # noqa: E402
-import set_stage  # noqa: E402
 
 VALUES = {"TF_VAR_state_passphrase": "s", "UNIFI_BACKUP_PASSWORD": "p", "UNIFI_BACKUP_SALT": "t"}
 
@@ -35,14 +34,6 @@ class Escrow(unittest.TestCase):
 
     def test_fingerprint_changes_with_values(self):
         self.assertNotEqual(e.fingerprint(VALUES), e.fingerprint(dict(VALUES, UNIFI_BACKUP_SALT="x")))
-
-
-class Stage(unittest.TestCase):
-    def test_set_stage(self):
-        self.assertEqual(set_stage.set_stage("", 1), "stage = 1\n")
-        self.assertEqual(set_stage.set_stage('haos = { zone = "iot" }\n', 2),
-                         'haos = { zone = "iot" }\nstage = 2\n')
-        self.assertEqual(set_stage.set_stage("stage = 1\nx = 1\n", 3), "stage = 3\nx = 1\n")
 
 
 if __name__ == "__main__":

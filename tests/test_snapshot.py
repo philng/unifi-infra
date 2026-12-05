@@ -30,24 +30,15 @@ class Naming(unittest.TestCase):
 
     def test_describe(self):
         c = sn.plan_changes(PLAN)
-        self.assertEqual(sn.describe("", 4, c), "stage4-apply-2add-1chg-1repl")
-        self.assertEqual(sn.describe("Apple TV to Trusted", 4, c), "stage4-apple-tv-to-trusted")
-        self.assertEqual(sn.describe("", 4, None), "stage4-manual")
-        self.assertEqual(sn.describe("", 4, None, applying=True), "stage4-apply")
-        self.assertEqual(sn.describe("!!!", 4, None), "stage4-manual")
-        self.assertEqual(sn.describe("", None, sn.plan_changes({})), "apply-nochange")
-
-    def test_stage(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".tfvars", delete=False) as f:
-            f.write('lan_prefix = "192.168"\nstage = 3\n')
-        try:
-            self.assertEqual(sn.current_stage(f.name), 3)
-        finally:
-            os.remove(f.name)
-        self.assertIsNone(sn.current_stage("/nonexistent"))
+        self.assertEqual(sn.describe("", c), "apply-2add-1chg-1repl")
+        self.assertEqual(sn.describe("Apple TV to Trusted", c), "apple-tv-to-trusted")
+        self.assertEqual(sn.describe("", None), "manual")
+        self.assertEqual(sn.describe("", None, applying=True), "apply")
+        self.assertEqual(sn.describe("!!!", None), "manual")
+        self.assertEqual(sn.describe("", sn.plan_changes({})), "apply-nochange")
 
     def test_note_text(self):
-        t = sn.note_text("20261204T000000Z", "a note", 4, sn.plan_changes(PLAN))
+        t = sn.note_text("20261204T000000Z", "a note", sn.plan_changes(PLAN))
         self.assertIn("Note: a note", t)
         self.assertIn("1 to replace", t)
         self.assertIn('unifi_wlan.this["guest"]', t)
@@ -76,7 +67,7 @@ class Main(unittest.TestCase):
                 sys.argv, sn.Client, sn.upload = argv, client, upload
             self.assertEqual(len(uploads), 1)
             folder, name = uploads[0]
-            self.assertRegex(name, r"^\d{8}T\d{6}Z-(stage\d-)?name-test$")
+            self.assertRegex(name, r"^\d{8}T\d{6}Z-name-test$")
             self.assertEqual(os.path.basename(folder), name)
             self.assertTrue(os.path.exists(os.path.join(folder, "policies.json")))
 

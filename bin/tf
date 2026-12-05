@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `tofu` with Bitwarden secrets injected. Usage: ./bin/tf plan -var stage=1
+# `tofu` with Bitwarden secrets injected. Usage: ./bin/tf plan
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/.."

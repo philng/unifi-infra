@@ -6,9 +6,9 @@
 
 Writes snapshots/<UTC timestamp>-<description>/ (gitignored: it contains Wi-Fi
 passwords). The description is your note (as a short slug), or else made up
-from the stage and, before an apply, what the saved plan changes, e.g.
-20261204T190312Z-stage4-apply-2add-1chg. The folder holds:
-  note.txt             the full note, stage, git commit and the plan's changes
+from what the saved plan changes, e.g. 20261204T190312Z-apply-2add-1chg.
+The folder holds:
+  note.txt             the full note, git commit and the plan's changes
   controller.unf       full UniFi Network backup, restorable from the UI
   networks.json        networkconf
   wlans.json           wlanconf
@@ -22,9 +22,9 @@ from the stage and, before an apply, what the saved plan changes, e.g.
 Then the folder is packed into one archive and uploaded to an rclone crypt
 remote (Google Drive, encrypted client-side) named by $UNIFI_BACKUP_REMOTE
 (default "unifibackup"), as <remote>:<name>.tar.gz (readable name on Drive,
-encrypted contents). One file instead of
-one per JSON dump: Drive is slow per file, not per byte. If that remote isn't configured, or the upload fails,
-it warns and carries on: the local snapshot already exists, so a Drive hiccup
+encrypted contents). One file instead of one per JSON dump: Drive is slow per
+file, not per byte. If that remote isn't configured, or the upload fails, it
+warns and carries on: the local snapshot already exists, so a Drive hiccup
 shouldn't block a network change. Pass --no-upload to skip it.
 
 Only the backup request is a POST; it creates a backup file on the console and
@@ -55,15 +55,6 @@ def slug(text, limit=48):
     return s[:limit].rstrip("-")
 
 
-def current_stage(path=os.path.join(ROOT, "site.auto.tfvars")):
-    try:
-        with open(path) as f:
-            m = re.search(r"(?m)^\s*stage\s*=\s*(\d+)", f.read())
-    except OSError:
-        return None
-    return int(m.group(1)) if m else None
-
-
 def plan_changes(plan_json):
     """{'add': [...], 'change': [...], 'replace': [...], 'destroy': [...]} from `tofu show -json`."""
     out = {"add": [], "change": [], "replace": [], "destroy": []}
@@ -88,16 +79,15 @@ def read_plan(path):
         return None
 
 
-def describe(note, stage, changes, applying=False):
-    """The name's description: the note if given, else stage plus what the plan changes."""
-    parts = [f"stage{stage}"] if stage is not None else []
+def describe(note, changes, applying=False):
+    """The name's description: the note if given, else what the plan changes."""
     if note and slug(note):
-        return "-".join(parts + [slug(note)])
+        return slug(note)
     if changes is None:
-        return "-".join(parts + ["apply" if applying else "manual"])
+        return "apply" if applying else "manual"
     counts = [f"{len(changes[k])}{short}" for k, short in
               (("add", "add"), ("change", "chg"), ("replace", "repl"), ("destroy", "del")) if changes[k]]
-    return "-".join(parts + ["apply"] + (counts or ["nochange"]))
+    return "-".join(["apply"] + (counts or ["nochange"]))
 
 
 def git(*args):
@@ -108,8 +98,8 @@ def git(*args):
         return ""
 
 
-def note_text(stamp, note, stage, changes, applying=False):
-    lines = [f"Snapshot {stamp}", f"Note: {note or '(none)'}", f"Stage: {stage if stage is not None else '?'}",
+def note_text(stamp, note, changes, applying=False):
+    lines = [f"Snapshot {stamp}", f"Note: {note or '(none)'}",
              f"Commit: {git('rev-parse', '--short', 'HEAD') or '?'} {git('log', '-1', '--format=%s')}".rstrip()]
     if changes is None:
         lines.append("Plan: couldn't read tfplan" if applying else
@@ -161,12 +151,12 @@ def main():
     v1, v2 = c.v1, c.v2
 
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    stage, changes = current_stage(), read_plan(a.plan)
-    name = f"{stamp}-{describe(a.note, stage, changes, applying=bool(a.plan))}"
+    changes = read_plan(a.plan)
+    name = f"{stamp}-{describe(a.note, changes, applying=bool(a.plan))}"
     out = os.path.abspath(os.path.join(a.out_dir, name))
     os.makedirs(out, mode=0o700, exist_ok=True)
     with open(os.path.join(out, "note.txt"), "w") as f:
-        f.write(note_text(stamp, a.note, stage, changes, applying=bool(a.plan)))
+        f.write(note_text(stamp, a.note, changes, applying=bool(a.plan)))
 
     dumps = {
         "networks": (v1 + "/rest/networkconf", None),

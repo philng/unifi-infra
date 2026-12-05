@@ -33,37 +33,13 @@ variable "ssid_base" {
   type        = string
 }
 
-# ---------------------------------------------------------------------------
-# Rollout stage, following the plan's build order so nothing drops at once:
-#   0  import existing config only (read-only, protected); create nothing
-#   1  create networks (VLANs) - no clients on them yet, safe. Networks that
-#      already exist are adopted with their current subnet.
-#   2  renumber adopted networks to <lan_prefix>.<VLAN>.0/24 - devices on them
-#      get new addresses (README: Stage 2)
-#   3  zones + firewall policies
-#   4  SSIDs + DHCP reservations (HA and Caseta bridge) - devices start moving
-#   5  HomeBase switch port -> Cameras native VLAN (then restart the HomeBase)
-# ---------------------------------------------------------------------------
-variable "stage" {
-  description = "Rollout stage 0-5, see comment above. Raise one step at a time."
-  type        = number
-  default     = 0
-  validation {
-    condition     = contains([0, 1, 2, 3, 4, 5], var.stage)
-    error_message = "stage must be 0, 1, 2, 3, 4 or 5."
-  }
-}
-
 variable "discovered" {
   description = "IDs of objects that already exist on the controller and match this config. Written by scripts/discover.py to discovered.auto.tfvars.json."
   type = object({
-    networks           = optional(map(string), {})
-    zones              = optional(map(string), {})
-    wlans              = optional(map(string), {})
-    policies           = optional(map(string), {})
-    network_subnets    = optional(map(string), {})
-    network_vlans      = optional(map(number), {})
-    homebase_switch_id = optional(string)
+    networks = optional(map(string), {})
+    zones    = optional(map(string), {})
+    wlans    = optional(map(string), {})
+    policies = optional(map(string), {})
   })
   default = {}
 }
@@ -92,8 +68,7 @@ variable "lan_prefix" {
     First two octets for new networks, taken from the current gateway's LAN.
     Each network is <lan_prefix>.<VLAN id>.0/24, so with a 192.168.1.1 gateway
     Trusted (VLAN 10) is 192.168.10.0/24 and the third octet always equals the
-    VLAN. discover.py sets this from the existing Default network; a network
-    that already exists keeps its current subnet.
+    VLAN. discover.py sets this from the existing Default network.
   EOT
   type        = string
   default     = "192.168"
@@ -169,44 +144,6 @@ variable "client_macs" {
   EOT
   type        = map(string)
   default     = {}
-}
-
-# ---------------------------------------------------------------------------
-# Eufy HomeBase switch port (native VLAN = Cameras)
-# ---------------------------------------------------------------------------
-variable "homebase_port" {
-  description = <<-EOT
-    Switch port the HomeBase is plugged into. Leave switch_mac null to skip.
-    The jack must run straight to a UniFi switch or a UCG Fiber LAN port: an
-    unmanaged switch in between cannot put the HomeBase on VLAN 30.
-  EOT
-  type = object({
-    switch_mac  = optional(string)
-    port_number = optional(number)
-  })
-  default = {}
-}
-
-variable "existing_port_overrides" {
-  description = <<-EOT
-    Port overrides that already exist on the HomeBase switch, keyed by port
-    number. Written by scripts/discover.py to switch_ports.auto.tfvars.json so
-    managing the HomeBase port does not wipe the switch's other port settings.
-  EOT
-  type = map(object({
-    name                  = optional(string)
-    native_networkconf_id = optional(string)
-    forward               = optional(string)
-    port_profile_id       = optional(string)
-    poe_mode              = optional(string)
-    op_mode               = optional(string)
-    setting_preference    = optional(string)
-    tagged_vlan_mgmt      = optional(string)
-    excluded_network_ids  = optional(list(string))
-    voice_networkconf_id  = optional(string)
-    aggregate_num_ports   = optional(number)
-  }))
-  default = {}
 }
 
 variable "device_assignments" {
