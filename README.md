@@ -183,7 +183,10 @@ fixed_clients = {
 
 That gives `files.home.arpa` at 192.168.50.20 and `pve.home.arpa` at
 192.168.1.5. `network` is `trusted`, `iot`, `cameras`, `guest`, `homelab` or
-`default`, and `host` must be from 2 to 99. A plan that gives two devices the
+`default`, and `host` must be from 2 to 99. On `default`, whose DHCP pool the
+console manages, any host from 2 to 254 is allowed: a device with a static IP
+set on itself, like the Proxmox host, keeps its address and just gains the
+name (give its current last octet as `host`). A plan that gives two devices the
 same address fails and names the clash. Then plan and apply as usual, and
 restart the device (or reconnect it) so it picks up its address. `mise run
 devices:assign` shows each device's MAC.
