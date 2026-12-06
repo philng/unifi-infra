@@ -21,6 +21,7 @@ variables {
   wifi_passphrase_iot     = "y"
   wifi_passphrase_guest   = "z"
   ssid_base               = "ExampleNet"
+  ips_import              = false # importing isn't supported with a mocked provider
 }
 
 run "plan_network_plan" {
@@ -186,6 +187,39 @@ run "networks_use_local_domain" {
     condition     = alltrue([for n in unifi_network.this : n.domain_name == "home.arpa"])
     error_message = "Every managed network hands out home.arpa so DHCP hostnames get local names"
   }
+}
+
+run "ips_blocks_on_every_network" {
+  command = plan
+  assert {
+    condition = (
+      unifi_setting_ips.this[0].ips_mode == "ips" &&
+      length(unifi_setting_ips.this[0].enabled_networks) == 6 &&
+      contains(unifi_setting_ips.this[0].enabled_networks, "000000000000000000000004") &&
+      contains(unifi_setting_ips.this[0].enabled_categories, "emerging-malware") &&
+      !contains(unifi_setting_ips.this[0].enabled_categories, "emerging-policy")
+    )
+    error_message = "IPS blocks on all five managed networks plus Default, with the noisy categories left out"
+  }
+}
+
+run "ips_disabled_leaves_it_alone" {
+  command = plan
+  variables {
+    ips = { mode = "disabled" }
+  }
+  assert {
+    condition     = length(unifi_setting_ips.this) == 0
+    error_message = "mode = disabled doesn't manage the setting"
+  }
+}
+
+run "ips_bad_mode_rejected" {
+  command = plan
+  variables {
+    ips = { mode = "ipsInline" }
+  }
+  expect_failures = [var.ips]
 }
 
 run "console_name_off" {

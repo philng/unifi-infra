@@ -151,6 +151,31 @@ allows return traffic only, and `tofu: <a>-to-<b>` after it blocks the rest. So
 replies to connections opened from the other side still get through. You can
 see the result in the UniFi app under *Settings → Security → Zone Matrix*.
 
+### Intrusion prevention
+
+IPS (*Settings → CyberSecure → Protection* in the UniFi app) is on in
+blocking mode for every network, Default included. It matches the real-threat
+categories: malware, botnet control, exploits, scanners, phishing and
+known-bad hosts. It leaves out the noisy ones that mostly flag normal home
+traffic: policy, info, hunting and JA3 (ordinary apps and smart-home devices),
+DNS (AdGuard's encrypted upstreams), SCADA (Home Assistant integrations like
+Modbus), ICMP info, P2P, games, chat, "inappropriate" and Tor. Torrent
+blocking and memory-optimized mode stay off.
+
+The first apply imports the console's current setting, so ad blocking, DNS
+filters, honeypots and alert suppressions you set in the app keep their
+values. If a device you trust gets blocked, suppress that alert in the app
+(*Settings → CyberSecure → Protection*, or from the alert itself); it's kept
+on later applies. To log matches without blocking, or change the categories,
+set `ips` in `site.auto.tfvars`:
+
+```hcl
+ips = { mode = "ids" }
+```
+
+`mode = "disabled"` stops managing it here and leaves the console's setting
+as it is.
+
 ### Fixed addresses and names
 
 Every network uses the same pattern, so an address tells you what it is:
@@ -781,6 +806,7 @@ on Default.
 | `variables.tf`, `terraform.tfvars` | settings (generic only) |
 | `site.auto.tfvars` | your device-specific overrides (gitignored) |
 | `networks.tf`, `zones.tf`, `policies.tf`, `wlans.tf`, `clients.tf` | the network plan |
+| `security.tf` | intrusion prevention (IPS) |
 | `imports.tf` | adopts existing objects that match the plan |
 | `existing_imports.tf`, `existing.generated.tf` | generated: everything else, read-only (gitignored) |
 | `outputs.tf` | addresses, IDs, and what `verify` expects |
