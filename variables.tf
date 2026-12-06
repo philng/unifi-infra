@@ -174,6 +174,16 @@ variable "local_domain" {
   default     = "home.arpa"
 }
 
+variable "console_name" {
+  description = "Local DNS name for the UniFi console (<name>.home.arpa, at the gateway's Default address). null for none."
+  type        = string
+  default     = "unifi"
+  validation {
+    condition     = var.console_name == null || can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", var.console_name))
+    error_message = "console_name must be a DNS label (a-z, 0-9, -) or null."
+  }
+}
+
 variable "client_macs" {
   description = <<-EOT
     MACs of clients that get a fixed IP, keyed haos / lutron / adguard. Written by

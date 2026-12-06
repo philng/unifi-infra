@@ -9,6 +9,7 @@ output "addresses" {
     haos    = local.haos_ip
     lutron  = local.lutron_ip
     adguard = local.adguard_ip
+    console = { for r in unifi_dns_record.console : r.name => r.record }
   }
 }
 
