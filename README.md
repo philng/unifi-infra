@@ -527,8 +527,19 @@ of the state and of `existing.generated.tf` (as `*.pre-provider-switch`),
 forgets everything, reruns discovery, regenerates the read-only config and
 shows the plan. It never applies. Rerunning it is safe.
 
-The plan should show only imports: **N to import, 0 to add, 0 to change, 0 to
-destroy**. Then:
+The plan should show **about 63 to import, 0 to add, 6 to change, 0 to
+destroy** (more changes if you have more fixed clients). The changes are
+expected and harmless:
+
+* the two SSIDs managed here (`unifi_wlan.this`): `passphrase`. An import
+  can't read the Wi-Fi password back, so the one from Bitwarden is sent once.
+  It's the same password, so devices stay connected, though the access points
+  may take a few seconds to reapply the SSID.
+* every fixed client (`unifi_client.reservation`): `skip_forget_on_destroy`
+  false → true, which only tells OpenTofu never to forget the device's history.
+
+Anything else (an add, a destroy, a change to a network, zone, policy or
+`existing_*`) means stop. Otherwise:
 
 ```sh
 mise run apply -- "provider switch"

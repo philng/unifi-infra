@@ -62,7 +62,7 @@ resource "unifi_network" "this" {
     enabled   = true
     start     = cidrhost(each.value.subnet, 100) # .2-.99 stay free for fixed addresses (clients.tf)
     stop      = cidrhost(each.value.subnet, 254)
-    leasetime = "24h"
+    leasetime = "24h0m0s"
     # null leaves the network's DNS setting as the controller has it.
     dns = local.dhcp_dns_on ? {
       enabled = true

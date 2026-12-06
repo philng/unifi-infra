@@ -71,5 +71,7 @@ rm -f existing.generated.new.tf
 
 mise run plan
 echo
-echo "Expected: only imports (\"to import\"), with 0 to add and 0 to destroy."
+echo "Expected: about 63 to import, 0 to add, 6 to change, 0 to destroy. The changes:"
+echo "  unifi_wlan.this (2 SSIDs): passphrase, re-sent once because an import can't read it"
+echo "  unifi_client.reservation (each fixed client): skip_forget_on_destroy false -> true"
 echo "If that's what it shows: mise run apply -- \"provider switch\", then mise run verify."
