@@ -209,10 +209,11 @@ is `home.arpa`, so when a device gets its address by DHCP the gateway answers
 name follows the hostname the device sends, so rename the guest (or set its
 hostname) to change it. A device with an IP set on itself sends no hostname,
 so give it a fixed address above instead. A fixed device answers to both
-its name above and its hostname. Devices pick up the name when they next renew
-their address (within a day), or straight away when restarted. Default isn't managed here, so its devices only get these
-names if you set *Domain Name* to `home.arpa` on Default in the UniFi app
-(*Settings → Networks → Default*).
+its name above and its hostname. Devices pick up the name when they next
+renew their address (within a day), or straight away when restarted. Default
+isn't managed here, so its devices only get these names if you set *Domain
+Name* to `home.arpa` on Default in the UniFi app (*Settings → Networks →
+Default*).
 
 The console itself is `unifi.home.arpa`, at the gateway's address on Default
 (set `console_name` in `site.auto.tfvars` to call it something else, or
