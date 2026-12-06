@@ -3,10 +3,15 @@
 #
 # "Cannot initiate" rules are a pair: "<src>-to-<dst>-replies" allows return
 # traffic only (RESPOND_ONLY), then "<src>-to-<dst>" blocks everything else, so
-# replies to connections opened from the other side still flow. The order is
-# pinned by unifi_firewall_zone_policy_order. (Matching NEW/INVALID with
-# connection_states isn't usable: provider 1.1.0 reads it back as null.)
-# Allow rules set auto_allow_return_traffic so the controller adds the return
+# replies to connections opened from the other side still flow.
+#
+# Order: the controller evaluates a zone pair's policies in order, and the
+# provider can't set it (it appends each new policy to the end of its pair).
+# So allows and blocks are two resources, and every block is created after
+# every allow: a new pair always comes out allows first. `mise run verify`
+# checks the order on the console.
+#
+# Allow rules set create_allow_respond so the controller adds the return
 # policy, except towards External, where the controller rejects it.
 #
 # Intent (from the network plan + Homelab ask):
@@ -104,7 +109,7 @@ locals {
 
   policies = merge(local.base_policies, local.reply_policies, local.lutron_policies, local.adguard_policies)
 
-  # Order inside each zone pair: specific allows run before blocks.
+  # Order inside each zone pair: allows run before blocks (checked by verify).
   policy_pairs = {
     for pair in distinct([for k, p in local.policies : "${p.src}>${p.dst}"]) :
     pair => concat(
@@ -114,8 +119,15 @@ locals {
   }
 }
 
-resource "unifi_firewall_zone_policy" "this" {
-  for_each = local.policies
+locals {
+  policy_groups = {
+    allow = { for k, p in local.policies : k => p if p.action == "ALLOW" }
+    block = { for k, p in local.policies : k => p if p.action != "ALLOW" }
+  }
+}
+
+resource "unifi_firewall_policy" "allow" {
+  for_each = local.policy_groups.allow
 
   name        = "tofu: ${each.key}"
   description = "Managed by OpenTofu (unifi-infra)"
@@ -124,31 +136,55 @@ resource "unifi_firewall_zone_policy" "this" {
   protocol    = try(each.value.protocol, "all")
   ip_version  = "BOTH"
 
-  auto_allow_return_traffic = each.value.action == "ALLOW" && each.value.dst != "external" && !try(each.value.respond_only, false)
-
+  create_allow_respond  = each.value.dst != "external" && !try(each.value.respond_only, false)
   connection_state_type = try(each.value.respond_only, false) ? "RESPOND_ONLY" : "ALL"
 
   source = {
-    zone_id = local.zone_ids[each.value.src]
-    ips     = try(each.value.src_ips, null)
+    zone_id         = local.zone_ids[each.value.src]
+    matching_target = try(each.value.src_ips, null) == null ? "ANY" : "IP"
+    ips             = try(each.value.src_ips, null)
   }
 
   destination = {
-    zone_id = local.zone_ids[each.value.dst]
-    ips     = try(each.value.dst_ips, null)
-    port    = try(each.value.dst_port, null)
+    zone_id            = local.zone_ids[each.value.dst]
+    matching_target    = try(each.value.dst_ips, null) == null ? "ANY" : "IP"
+    ips                = try(each.value.dst_ips, null)
+    port_matching_type = try(each.value.dst_port, null) == null ? "ANY" : "SPECIFIC"
+    port               = try(tostring(each.value.dst_port), null)
   }
 }
 
-# Pin order for pairs that mix allows and blocks (every "cannot initiate" pair,
-# and HAOS -> Lutron when HAOS sits in Homelab and the bridge in IoT).
-resource "unifi_firewall_zone_policy_order" "this" {
-  for_each = {
-    for pair, keys in local.policy_pairs : pair => keys
-    if length(distinct([for k in keys : local.policies[k].action])) > 1
+resource "unifi_firewall_policy" "block" {
+  for_each = local.policy_groups.block
+
+  name        = "tofu: ${each.key}"
+  description = "Managed by OpenTofu (unifi-infra)"
+  enabled     = true
+  action      = each.value.action
+  protocol    = try(each.value.protocol, "all")
+  ip_version  = "BOTH"
+
+  create_allow_respond  = false
+  connection_state_type = "ALL"
+
+  source = {
+    zone_id         = local.zone_ids[each.value.src]
+    matching_target = "ANY"
   }
 
-  source_zone_id        = local.zone_ids[split(">", each.key)[0]]
-  destination_zone_id   = local.zone_ids[split(">", each.key)[1]]
-  before_predefined_ids = [for k in each.value : unifi_firewall_zone_policy.this[k].id]
+  destination = {
+    zone_id            = local.zone_ids[each.value.dst]
+    matching_target    = "ANY"
+    port_matching_type = "ANY"
+  }
+
+  # Created after every allow, so a new zone pair's allows come first.
+  depends_on = [unifi_firewall_policy.allow]
+
+  lifecycle {
+    precondition {
+      condition     = alltrue([for a in ["src_ips", "dst_ips", "dst_port"] : try(each.value[a], null) == null])
+      error_message = "Block policies match whole zones: ${each.key} sets addresses or a port."
+    }
+  }
 }

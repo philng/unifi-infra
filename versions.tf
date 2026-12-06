@@ -4,10 +4,13 @@ terraform {
 
   required_providers {
     unifi = {
-      # Community provider (fork of paultyng/unifi) with Zone-Based Firewall
-      # support: unifi_firewall_zone, unifi_firewall_zone_policy(_order).
-      source  = "filipowm/unifi"
-      version = "~> 1.1.0"
+      # Actively maintained community provider (fork of paultyng/unifi) with
+      # Zone-Based Firewall (unifi_firewall_zone, unifi_firewall_policy) and
+      # a working IPS setting (unifi_setting.ips). It is still 0.x, where a
+      # minor release can change the schema, so the version is pinned exactly.
+      # Read the changelog before bumping it.
+      source  = "ubiquiti-community/unifi"
+      version = "0.70.1"
     }
   }
 

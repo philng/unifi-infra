@@ -6,6 +6,5 @@
 #   UNIFI_USERNAME / UNIFI_PASSWORD   (set only one method, never both)
 # Optional: UNIFI_INSECURE=true if the console uses its self-signed cert.
 provider "unifi" {
-  site             = var.site
-  http_max_retries = 3
+  site = var.site
 }

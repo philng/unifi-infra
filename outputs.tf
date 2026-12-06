@@ -9,7 +9,7 @@ output "addresses" {
     haos    = local.haos_ip
     lutron  = local.lutron_ip
     adguard = local.adguard_ip
-    console = { for r in unifi_dns_record.console : r.name => r.record }
+    console = { for r in unifi_dns_record.console : r.name => r.value }
   }
 }
 
@@ -40,6 +40,11 @@ output "expected" {
       { (var.builtin_zone_names.hotspot) = [local.networks["guest"].name] },
     )
     policies = sort([for k, _ in local.policies : "tofu: ${k}"])
+    # Zone pairs that mix allows and blocks: names in the order they must run.
+    policy_order = [
+      for pair, keys in local.policy_pairs : [for k in keys : "tofu: ${k}"]
+      if length(distinct([for k in keys : local.policies[k].action])) > 1
+    ]
     wlans = merge(
       { for k, w in local.wlans : w.name => local.networks[w.network].name },
       { "${var.ssid_base}-IoT" = local.networks["iot"].name },
