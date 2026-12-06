@@ -13,8 +13,9 @@ locals {
   adguard_mac = try(coalesce(var.adguard.mac, lookup(var.client_macs, "adguard", null)), null)
 
   # Default (Mgmt) is imported read-only; it's only looked up when a fixed
-  # client lives on it or the console gets a name (below).
-  use_default = var.console_name != null || anytrue([for c in values(var.fixed_clients) : c.network == "default"])
+  # client lives on it, the console gets a name (below) or IPS covers it
+  # (security.tf).
+  use_default = var.console_name != null || var.ips.mode != "disabled" || anytrue([for c in values(var.fixed_clients) : c.network == "default"])
   subnet_of   = merge(local.network_subnets, local.use_default ? { default = data.unifi_network.default[0].subnet } : {})
 
   reservations = merge(
