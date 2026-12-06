@@ -13,8 +13,8 @@ locals {
   adguard_mac = try(coalesce(var.adguard.mac, lookup(var.client_macs, "adguard", null)), null)
 
   # Default (Mgmt) is imported read-only; it's only looked up when a fixed
-  # client lives on it.
-  use_default = anytrue([for c in values(var.fixed_clients) : c.network == "default"])
+  # client lives on it or the console gets a name (below).
+  use_default = var.console_name != null || anytrue([for c in values(var.fixed_clients) : c.network == "default"])
   subnet_of   = merge(local.network_subnets, local.use_default ? { default = data.unifi_network.default[0].subnet } : {})
 
   reservations = merge(
@@ -59,6 +59,24 @@ resource "unifi_user" "reservation" {
     precondition {
       condition     = length([for ip in local.reserved_ips : ip if ip == each.value.ip]) == 1
       error_message = "${each.value.ip} (${each.key}) is used by another fixed client: pick another host number."
+    }
+  }
+}
+
+# A name for the console itself, unifi.home.arpa by default, pointing at the
+# gateway's address on Default (Mgmt). The console isn't a client, so it gets
+# a static DNS record on the gateway instead of a reservation.
+resource "unifi_dns_record" "console" {
+  count = var.console_name == null ? 0 : 1
+
+  name   = "${var.console_name}.${var.local_domain}"
+  type   = "A"
+  record = cidrhost(data.unifi_network.default[0].subnet, 1)
+
+  lifecycle {
+    precondition {
+      condition     = !contains([for r in values(local.reservations) : r.dns], var.console_name)
+      error_message = "${var.console_name} is the console's name (console_name): give the fixed client another name."
     }
   }
 }

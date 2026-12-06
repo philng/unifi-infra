@@ -172,6 +172,33 @@ run "fixed_clients_get_address_and_name" {
   }
 }
 
+run "console_gets_a_name" {
+  command = plan
+  assert {
+    condition     = unifi_dns_record.console[0].name == "unifi.home.arpa" && unifi_dns_record.console[0].type == "A" && unifi_dns_record.console[0].record == "192.168.1.1"
+    error_message = "The console gets unifi.home.arpa at the gateway's Default address"
+  }
+}
+
+run "console_name_off" {
+  command = plan
+  variables {
+    console_name = null
+  }
+  assert {
+    condition     = length(unifi_dns_record.console) == 0
+    error_message = "console_name = null adds no record"
+  }
+}
+
+run "console_name_clash_fails" {
+  command = plan
+  variables {
+    fixed_clients = { unifi = { network = "homelab", host = 20, mac = "aa:bb:cc:00:00:20" } }
+  }
+  expect_failures = [unifi_dns_record.console]
+}
+
 run "fixed_client_address_clash_fails" {
   command = plan
   variables {

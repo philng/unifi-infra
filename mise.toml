@@ -159,7 +159,7 @@ description = "Read-only: list connected devices that send AdGuard few or no DNS
 run = "./bin/tf output -json expected | ./bin/tf-env python3 scripts/dns_check.py"
 
 [tasks."adguard:local-dns"]
-description = "Make AdGuard forward the local domain (home.arpa) to the gateway; idempotent"
+description = "Make AdGuard forward the local domain (home.arpa) and short names to the gateway; idempotent"
 run = "./bin/tf output -json expected | ./bin/tf-env python3 scripts/adguard_local_dns.py"
 
 [tasks."fixed:add"]

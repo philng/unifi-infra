@@ -202,10 +202,16 @@ same address fails and names the clash. Then plan and apply as usual, and
 restart the device (or reconnect it) so it picks up its address. `mise run
 devices:assign` shows each device's MAC.
 
-The gateway answers these names. AdGuard is the first DNS server on every
-network, so it has to pass `home.arpa` on to the gateway. Set that up once
-(it adds one upstream rule in AdGuard and keeps the others; the AdGuard login
-comes from [AdGuard Home](#adguard-home-dns)):
+The console itself is `unifi.home.arpa`, at the gateway's address on Default
+(set `console_name` in `site.auto.tfvars` to call it something else, or
+`null` for no name). The bare name `unifi` works too, like any other short
+name with no dot in it (a device's hostname, for example).
+
+The gateway answers all of these names. AdGuard is the first DNS server on
+every network, so it has to pass `home.arpa` and short names on to the
+gateway. Set that up once, and run it again if you set it up before short
+names were added (it adds two upstream rules in AdGuard and keeps the others;
+the AdGuard login comes from [AdGuard Home](#adguard-home-dns)):
 
 ```sh
 mise run adguard:local-dns
@@ -773,7 +779,7 @@ on Default.
 | `scripts/proxmox_secret.py` | saves the Proxmox API token in Bitwarden (`mise run secrets:proxmox`) |
 | `scripts/dns_check.py` | lists devices that may be bypassing AdGuard (`mise run dns:check`) |
 | `scripts/fixed_add.py` | writes a device's `fixed_clients` line from the controller (`mise run fixed:add`) |
-| `scripts/adguard_local_dns.py` | makes AdGuard forward `home.arpa` to the gateway (`mise run adguard:local-dns`) |
+| `scripts/adguard_local_dns.py` | makes AdGuard forward `home.arpa` and short names to the gateway (`mise run adguard:local-dns`) |
 | `scripts/adguard_secret.py` | copies the AdGuard login from your vault into Secrets Manager (`mise run secrets:adguard`) |
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
 | `scripts/verify.py` | read-only check against the controller (`mise run verify`) |
