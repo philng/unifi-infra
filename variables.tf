@@ -176,8 +176,8 @@ variable "local_domain" {
 
 variable "ips" {
   description = <<-EOT
-    Intrusion prevention (security.tf). mode: ips (block), ids (log only) or
-    disabled (leave the console's setting alone). categories: the threat
+    Intrusion prevention, set by mise run ips (security.tf). mode: ips
+    (block), ids (log only) or disabled (leave the console's setting alone). categories: the threat
     categories to match; the default leaves out the noisy ones.
   EOT
   type = object({
@@ -198,12 +198,6 @@ variable "ips" {
     condition     = contains(["ips", "ids", "disabled"], var.ips.mode) && length(var.ips.categories) > 0
     error_message = "ips.mode must be ips, ids or disabled, and ips.categories can't be empty."
   }
-}
-
-variable "ips_import" {
-  description = "Import the console's current IPS setting before changing it (security.tf). Only the offline tests turn this off."
-  type        = bool
-  default     = true
 }
 
 variable "console_name" {
