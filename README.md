@@ -171,12 +171,14 @@ bookmark, a network share, an integration. The built-in ones are
 `./bin/tf output addresses` lists every name with its address.
 
 **To add a device,** let the controller fill in its details. This finds the
-connected device named or with hostname `dangerface`, and writes its line to
+connected device named or with hostname `pve`, and writes its line to
 `site.auto.tfvars` with its MAC, network and current last octet (add
-`-- --match <pattern>` if its name differs, `--host <n>` to pick the address):
+`-- --match <pattern>` if its name differs, `--host <n>` to pick the address).
+If the file already has a line for that name, it's replaced (keeping its
+`label`), so rerunning it is safe:
 
 ```sh
-mise run fixed:add -- dangerface
+mise run fixed:add -- pve
 ```
 
 Or add the line to `fixed_clients` in `site.auto.tfvars` yourself

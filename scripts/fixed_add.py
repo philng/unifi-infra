@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Add a device to fixed_clients by looking it up on the controller.
 
-    mise run fixed:add -- dangerface
+    mise run fixed:add -- pve
     mise run fixed:add -- files --match nas --host 20
 
 Finds the client whose name or hostname matches (the name you give, or
 --match), and writes its fixed_clients line to site.auto.tfvars with its MAC,
 its network, and its current last octet as host (or --host). On networks
 other than Default the host must be 2-99 (.100 and up is the DHCP pool), so
-pass --host for a device that currently has a pool address. Only reads the
+pass --host for a device that currently has a pool address. A line already
+there for the same name is replaced (keeping its label). Only reads the
 controller. Then run mise run plan and mise run apply. README, Fixed
 addresses and names.
 """
@@ -36,18 +37,61 @@ def entry(name, network, host, mac, label=None):
     return f'  {name} = {{ network = "{network}", host = {host}, mac = "{mac.lower()}"{extra} }}'
 
 
+def matching_brace(text, start):
+    """Index of the } closing the { at start, skipping strings and # / // comments; None if unbalanced."""
+    depth, i = 0, start
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            i += 1
+            while i < len(text) and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        elif ch == "#" or text.startswith("//", i):
+            nl = text.find("\n", i)
+            i = len(text) if nl < 0 else nl
+            continue
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return None
+
+
 def add_line(text, name, line):
-    """text with line added to its fixed_clients block (or a new block), or None if it can't be done safely."""
-    if re.search(rf"(?m)^\s*{re.escape(name)}\s*=", text):
-        return None  # already there (or the name is used for something else)
-    m = re.search(r"(?m)^fixed_clients\s*=\s*\{[^\n]*\n", text)
+    """(new text, "added" | "replaced" | "unchanged") with line in the fixed_clients block.
+    Raises ValueError with the reason when the file can't be edited safely."""
+    m = re.search(r"(?m)^[ \t]*fixed_clients\s*=\s*\{", text)
     if not m:
         sep = "" if not text or text.endswith("\n") else "\n"
-        return f"{text}{sep}\nfixed_clients = {{\n{line}\n}}\n"
-    close = re.compile(r"(?m)^\}\s*$").search(text, m.end())
-    if not close:
-        return None
-    return text[:close.start()] + line + "\n" + text[close.start():]
+        return f"{text}{sep}\nfixed_clients = {{\n{line}\n}}\n", "added"
+    open_at = m.end() - 1
+    close = matching_brace(text, open_at)
+    if close is None:
+        raise ValueError("its fixed_clients block has unbalanced braces")
+    body = text[open_at + 1:close]
+    entry_rx = re.compile(rf"(?m)^[ \t]*{re.escape(name)}[ \t]*=[ \t]*\{{[^\n]*\}}[ \t]*(#[^\n]*)?$")
+    old = entry_rx.search(body)
+    if old:
+        label = re.search(r'label\s*=\s*"([^"]*)"', old.group(0))
+        if label and "label =" not in line:  # keep a label you set
+            line = line[:line.rindex("}")].rstrip() + f', label = "{label.group(1)}" }}'
+        if re.sub(r"\s*#.*$", "", old.group(0)).strip() == line.strip():
+            return text, "unchanged"
+        start, end = open_at + 1 + old.start(), open_at + 1 + old.end()
+        return text[:start] + line + text[end:], "replaced"
+    if re.search(rf"(?m)^[ \t]*{re.escape(name)}[ \t]*=", body):
+        raise ValueError(f"{name} is already in fixed_clients, spread over several lines")
+    if "\n" not in body:  # fixed_clients = {} or everything on one line
+        if body.strip():
+            raise ValueError("its fixed_clients block is written on one line")
+        return text[:open_at + 1] + "\n" + line + "\n" + text[close:], "added"
+    line_start = text.rfind("\n", 0, close) + 1
+    if text[line_start:close].strip():  # closing brace shares a line with an entry
+        return text[:close] + "\n" + line + "\n" + text[close:], "added"
+    return text[:line_start] + line + "\n" + text[line_start:], "added"
 
 
 def main():
@@ -83,13 +127,20 @@ def main():
             text = f.read()
     except FileNotFoundError:
         text = ""
-    new = add_line(text, a.name, line)
-    if new is None:
-        sys.exit(f"Couldn't add it to site.auto.tfvars automatically ({a.name} may already be there). "
-                 f"Add this line inside fixed_clients yourself:\n{line}")
+    try:
+        new, status = add_line(text, a.name, line)
+    except ValueError as e:
+        sys.exit(f"Couldn't edit site.auto.tfvars automatically: {e}. "
+                 f"Put this line inside fixed_clients yourself:\n{line}")
+    if status == "unchanged":
+        print(f"site.auto.tfvars already has the {a.name} line with these details. Nothing to change.\n"
+              "Next: mise run plan.")
+        return
     with open(SITE, "w") as f:
         f.write(new)
-    print(f"Added to site.auto.tfvars:\n{line}\n\nNext: mise run plan, then mise run apply.")
+    verb = "Replaced the existing" if status == "replaced" else "Added the"
+    written = next(ln for ln in new.splitlines() if re.match(rf"\s*{re.escape(a.name)}\s*=", ln))
+    print(f"{verb} {a.name} line in site.auto.tfvars:\n{written}\n\nNext: mise run plan, then mise run apply.")
 
 
 if __name__ == "__main__":
