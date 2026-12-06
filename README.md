@@ -160,7 +160,8 @@ known-bad hosts. It leaves out the noisy ones that mostly flag normal home
 traffic: policy, info, hunting and JA3 (ordinary apps and smart-home devices),
 DNS (AdGuard's encrypted upstreams), SCADA (Home Assistant integrations like
 Modbus), ICMP info, P2P, games, chat, "inappropriate" and Tor. Torrent
-blocking and memory-optimized mode stay off.
+blocking stays off and memory-optimized mode stays on (the console's
+default).
 
 The first apply imports the console's current setting, so ad blocking, DNS
 filters, honeypots and alert suppressions you set in the app keep their
@@ -173,8 +174,13 @@ set `ips` in `site.auto.tfvars`:
 ips = { mode = "ids" }
 ```
 
-`mode = "disabled"` stops managing it here and leaves the console's setting
-as it is.
+To stop managing it here and leave the console's setting as it is, set
+`ips = { mode = "disabled" }` and drop it from the state (it's protected, so a
+plan would otherwise refuse):
+
+```sh
+./bin/tf state rm 'unifi_setting_ips.this[0]'
+```
 
 ### Fixed addresses and names
 

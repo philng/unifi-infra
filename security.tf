@@ -23,8 +23,12 @@ resource "unifi_setting_ips" "this" {
   ips_mode           = var.ips.mode
   enabled_networks   = concat([for n in unifi_network.this : n.id], [data.unifi_network.default[0].id])
   enabled_categories = var.ips.categories
-  restrict_torrents  = false
-  memory_optimized   = false
+  # The console treats "disabled" here as IPS off and resets the mode, the
+  # networks and the categories; "manual" means use the categories above.
+  advanced_filtering_preference = "manual"
+  restrict_torrents             = false
+  # The console's default on the UCG Fiber; keep it.
+  memory_optimized = true
 
   lifecycle {
     prevent_destroy = true
