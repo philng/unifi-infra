@@ -7,7 +7,8 @@
 The provider's IPS resource can't set it on current firmware (the console
 answers its update with IPS still off), so this sets it through the controller
 API the way the UniFi app does: it reads the whole setting, changes the mode,
-the networks and the categories, and writes the whole setting back. Everything
+the networks and the categories (with advanced filtering set to "manual",
+without which the console ignores them), and writes the whole setting back. Everything
 else in it (memory optimization, suppressions you added in the app, fields
 newer than this script) is sent back as the console had it.
 
@@ -23,13 +24,19 @@ import urllib.error
 sys.path.insert(0, os.path.dirname(__file__))
 from unifi_api import Client  # noqa: E402
 
-FIELDS = ("ips_mode", "enabled_networks", "enabled_categories")
+FIELDS = ("ips_mode", "advanced_filtering_preference", "enabled_networks", "enabled_categories")
 
 
 def wanted_fields(ips, name_to_id):
-    """The IPS fields we want, with network names turned into IDs. Raises KeyError for a missing network."""
+    """The IPS fields we want, with network names turned into IDs. Raises KeyError for a missing network.
+
+    The console ignores the mode, networks and categories while
+    advanced_filtering_preference is "disabled" (what it holds while IPS is
+    off), so "manual" goes with them.
+    """
     return {
         "ips_mode": ips["mode"],
+        "advanced_filtering_preference": "manual",
         "enabled_networks": [name_to_id[n] for n in ips["networks"]],
         "enabled_categories": list(ips["categories"]),
     }
@@ -62,7 +69,7 @@ def read_ips(c):
 
 
 def summary(s):
-    return {k: s.get(k) for k in FIELDS + ("advanced_filtering_preference",)}
+    return {k: s.get(k) for k in FIELDS}
 
 
 def write(c, current, body):

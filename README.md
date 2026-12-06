@@ -170,9 +170,10 @@ verify` says when it's needed):
 mise run ips
 ```
 
-It only changes the mode, the networks and the categories. Everything else in
-the setting (memory optimization, alert suppressions you add in the app) stays
-as the console has it. If a device you trust gets blocked, suppress that alert
+It only changes the mode, the networks and the categories (and sets advanced
+filtering to manual, without which the console ignores them). Everything else
+in the setting (memory optimization, alert suppressions you add in the app)
+stays as the console has it. If a device you trust gets blocked, suppress that alert
 in the app (*Settings → CyberSecure → Protection*, or from the alert itself).
 To log matches without blocking, or change the categories, set `ips` in
 `site.auto.tfvars`; `mode = "disabled"` leaves the console's setting alone:
