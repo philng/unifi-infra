@@ -202,6 +202,19 @@ same address fails and names the clash. Then plan and apply as usual, and
 restart the device (or reconnect it) so it picks up its address. `mise run
 devices:assign` shows each device's MAC.
 
+**Every other device gets a name too, automatically.** Each network's domain
+is `home.arpa`, so when a device gets its address by DHCP the gateway answers
+`<its hostname>.home.arpa`. A Proxmox guest called `jellyfin` is
+`jellyfin.home.arpa` once it has an address, with nothing to add here. The
+name follows the hostname the device sends, so rename the guest (or set its
+hostname) to change it. A device with an IP set on itself sends no hostname,
+so give it a fixed address above instead. A fixed device answers to both
+its name above and its hostname. Devices pick up the name when they next
+renew their address (within a day), or straight away when restarted. Default
+isn't managed here, so its devices only get these names if you set *Domain
+Name* to `home.arpa` on Default in the UniFi app (*Settings → Networks →
+Default*).
+
 The console itself is `unifi.home.arpa`, at the gateway's address on Default
 (set `console_name` in `site.auto.tfvars` to call it something else, or
 `null` for no name). The bare name `unifi` works too, like any other short

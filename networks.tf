@@ -63,6 +63,9 @@ resource "unifi_network" "this" {
   dhcp_stop    = cidrhost(each.value.subnet, 254)
   dhcp_lease   = 86400
   dhcp_dns     = local.dhcp_dns_on ? concat([local.adguard_ip], var.adguard.fallback_dns ? [cidrhost(each.value.subnet, 1)] : []) : null
+  # The gateway registers each DHCP client's hostname as <hostname>.home.arpa,
+  # so Proxmox guests and other devices get a name without a fixed address.
+  domain_name = var.local_domain
 
   multicast_dns = each.value.mdns
   igmp_snooping = true

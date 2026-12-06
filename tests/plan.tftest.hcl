@@ -180,6 +180,14 @@ run "console_gets_a_name" {
   }
 }
 
+run "networks_use_local_domain" {
+  command = plan
+  assert {
+    condition     = alltrue([for n in unifi_network.this : n.domain_name == "home.arpa"])
+    error_message = "Every managed network hands out home.arpa so DHCP hostnames get local names"
+  }
+}
+
 run "console_name_off" {
   command = plan
   variables {
