@@ -194,6 +194,7 @@ run "ips_blocks_on_every_network" {
   assert {
     condition = (
       unifi_setting_ips.this[0].ips_mode == "ips" &&
+      unifi_setting_ips.this[0].advanced_filtering_preference == "manual" &&
       length(unifi_setting_ips.this[0].enabled_networks) == 6 &&
       contains(unifi_setting_ips.this[0].enabled_networks, "000000000000000000000004") &&
       contains(unifi_setting_ips.this[0].enabled_categories, "emerging-malware") &&
