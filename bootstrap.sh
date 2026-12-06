@@ -58,6 +58,18 @@ rm -f switch_ports.auto.tfvars.json
 # Another machine may already have set up: pull its site files from Drive.
 [ -f existing_imports.tf ] || bin/tf-env scripts/site_sync.sh restore >/dev/null 2>&1 || true
 
+# One time: a state from the old filipowm/unifi provider is moved to the new
+# one (README: Switching provider). Like the rest, it stops at the plan.
+if [ -f terraform.tfstate ]; then
+  case "$(bin/tf state pull)" in
+    *filipowm/unifi*)
+      step "Switch provider (one time, README: Switching provider)"
+      scripts/provider_switch.sh
+      exit 0
+      ;;
+  esac
+fi
+
 step "Discover existing config (read-only)"
 # Rerun every time so newer matching rules apply. It only reads the controller.
 mise run discover >/dev/null && echo "discovery files up to date"
