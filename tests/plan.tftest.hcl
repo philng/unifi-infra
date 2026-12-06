@@ -21,7 +21,6 @@ variables {
   wifi_passphrase_iot     = "y"
   wifi_passphrase_guest   = "z"
   ssid_base               = "ExampleNet"
-  ips_import              = false # importing isn't supported with a mocked provider
 }
 
 run "plan_network_plan" {
@@ -193,12 +192,11 @@ run "ips_blocks_on_every_network" {
   command = plan
   assert {
     condition = (
-      unifi_setting_ips.this[0].ips_mode == "ips" &&
-      unifi_setting_ips.this[0].advanced_filtering_preference == "manual" &&
-      length(unifi_setting_ips.this[0].enabled_networks) == 6 &&
-      contains(unifi_setting_ips.this[0].enabled_networks, "000000000000000000000004") &&
-      contains(unifi_setting_ips.this[0].enabled_categories, "emerging-malware") &&
-      !contains(unifi_setting_ips.this[0].enabled_categories, "emerging-policy")
+      output.expected.ips.mode == "ips" &&
+      length(output.expected.ips.networks) == 6 &&
+      contains(output.expected.ips.networks, "Default") &&
+      contains(output.expected.ips.categories, "emerging-malware") &&
+      !contains(output.expected.ips.categories, "emerging-policy")
     )
     error_message = "IPS blocks on all five managed networks plus Default, with the noisy categories left out"
   }
@@ -210,8 +208,8 @@ run "ips_disabled_leaves_it_alone" {
     ips = { mode = "disabled" }
   }
   assert {
-    condition     = length(unifi_setting_ips.this) == 0
-    error_message = "mode = disabled doesn't manage the setting"
+    condition     = output.expected.ips == null
+    error_message = "mode = disabled leaves the console's setting alone"
   }
 }
 

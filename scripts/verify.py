@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from unifi_api import Client  # noqa: E402  (shared read-only HTTP client)
 from move_ports import PROXMOX_OUI, assignments, vm_hosts  # noqa: E402
 from wlan_ppsk import band_ok  # noqa: E402
+import ips as ips_setting  # noqa: E402
 
 
 def main():
@@ -78,6 +79,16 @@ def main():
                 check("Cameras" in ppsk, f"SSID {ssid} has a Cameras key (if not: mise run wifi:ppsk)")
             if w and ssid.endswith("-IoT"):
                 check(band_ok(w), f"SSID {ssid} is 2.4 GHz only (if not: mise run wifi:ppsk)")
+
+    want_ips = exp.get("ips")
+    if want_ips:
+        have = ips_setting.read_ips(c) or {}
+        try:
+            left = ips_setting.differences(have, ips_setting.wanted_fields(want_ips, {n.get("name"): n["_id"] for n in nets}))
+        except KeyError as e:
+            left = {"enabled_networks": f"network {e} missing"}
+        check(not left, f"IPS {want_ips['mode']} on {len(want_ips['networks'])} networks (if not: mise run ips)"
+              + (f" (got mode {have.get('ips_mode')})" if left else ""))
 
     sta = c.get(v1 + "/stat/sta")
     clients = {cl.get("mac", "").lower(): cl for cl in sta}

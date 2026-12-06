@@ -159,27 +159,33 @@ categories: malware, botnet control, exploits, scanners, phishing and
 known-bad hosts. It leaves out the noisy ones that mostly flag normal home
 traffic: policy, info, hunting and JA3 (ordinary apps and smart-home devices),
 DNS (AdGuard's encrypted upstreams), SCADA (Home Assistant integrations like
-Modbus), ICMP info, P2P, games, chat, "inappropriate" and Tor. Torrent
-blocking stays off and memory-optimized mode stays on (the console's
-default).
+Modbus), ICMP info, P2P, games, chat, "inappropriate" and Tor.
 
-The first apply imports the console's current setting, so ad blocking, DNS
-filters, honeypots and alert suppressions you set in the app keep their
-values. If a device you trust gets blocked, suppress that alert in the app
-(*Settings → CyberSecure → Protection*, or from the alert itself); it's kept
-on later applies. To log matches without blocking, or change the categories,
-set `ips` in `site.auto.tfvars`:
+The provider can't turn IPS on with current firmware, so a script sets it
+through the controller API, the way the UniFi app does. Run it after an
+apply that changes networks or `ips` (rerunning it is safe, and `mise run
+verify` says when it's needed):
+
+```sh
+mise run ips
+```
+
+It only changes the mode, the networks and the categories. Everything else in
+the setting (memory optimization, alert suppressions you add in the app) stays
+as the console has it. If a device you trust gets blocked, suppress that alert
+in the app (*Settings → CyberSecure → Protection*, or from the alert itself).
+To log matches without blocking, or change the categories, set `ips` in
+`site.auto.tfvars`; `mode = "disabled"` leaves the console's setting alone:
 
 ```hcl
 ips = { mode = "ids" }
 ```
 
-To stop managing it here and leave the console's setting as it is, set
-`ips = { mode = "disabled" }` and drop it from the state (it's protected, so a
-plan would otherwise refuse):
+If it says the console didn't keep the setting, this prints the setting as
+the console has it:
 
 ```sh
-./bin/tf state rm 'unifi_setting_ips.this[0]'
+mise run ips -- --show
 ```
 
 ### Fixed addresses and names
@@ -812,7 +818,7 @@ on Default.
 | `variables.tf`, `terraform.tfvars` | settings (generic only) |
 | `site.auto.tfvars` | your device-specific overrides (gitignored) |
 | `networks.tf`, `zones.tf`, `policies.tf`, `wlans.tf`, `clients.tf` | the network plan |
-| `security.tf` | intrusion prevention (IPS) |
+| `security.tf` | intrusion prevention settings (applied by `mise run ips`) |
 | `imports.tf` | adopts existing objects that match the plan |
 | `existing_imports.tf`, `existing.generated.tf` | generated: everything else, read-only (gitignored) |
 | `outputs.tf` | addresses, IDs, and what `verify` expects |
@@ -825,6 +831,7 @@ on Default.
 | `scripts/dns_check.py` | lists devices that may be bypassing AdGuard (`mise run dns:check`) |
 | `scripts/fixed_add.py` | writes a device's `fixed_clients` line from the controller (`mise run fixed:add`) |
 | `scripts/adguard_local_dns.py` | makes AdGuard forward `home.arpa` and short names to the gateway (`mise run adguard:local-dns`) |
+| `scripts/ips.py` | sets intrusion prevention through the controller API (`mise run ips`) |
 | `scripts/adguard_secret.py` | copies the AdGuard login from your vault into Secrets Manager (`mise run secrets:adguard`) |
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
 | `scripts/verify.py` | read-only check against the controller (`mise run verify`) |

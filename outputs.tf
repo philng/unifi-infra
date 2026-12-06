@@ -51,5 +51,6 @@ output "expected" {
       gateway = cidrhost(local.network_subnets["homelab"], 1)
     }
     device_assignments = { for mac, net in var.device_assignments : lower(mac) => net }
+    ips                = local.ips_expected
   }
 }
