@@ -50,8 +50,8 @@ description = "tflint + Python syntax check"
 run = [
   "tflint --init",
   "tflint --format compact",
-  "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/secrets_escrow.py scripts/drive_client.py scripts/wlan_ppsk.py scripts/move_ports.py scripts/assign_devices.py scripts/proxmox_tags.py scripts/proxmox_secret.py scripts/adguard_secret.py scripts/dns_check.py scripts/adguard_local_dns.py scripts/fixed_add.py scripts/ips.py scripts/check_public_safe.py",
-  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds bin/backup-path-env scripts/site_sync.sh scripts/backup_check.sh scripts/backup_move.sh scripts/backup_restore.sh scripts/apply.sh",
+  "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/secrets_escrow.py scripts/drive_client.py scripts/wlan_ppsk.py scripts/move_ports.py scripts/assign_devices.py scripts/proxmox_tags.py scripts/proxmox_secret.py scripts/adguard_secret.py scripts/dns_check.py scripts/adguard_local_dns.py scripts/fixed_add.py scripts/check_public_safe.py",
+  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds bin/backup-path-env scripts/site_sync.sh scripts/backup_check.sh scripts/backup_move.sh scripts/backup_restore.sh scripts/apply.sh scripts/provider_switch.sh",
 ]
 
 [tasks.validate]
@@ -130,6 +130,10 @@ run = "./bin/tf-env scripts/site_sync.sh backup"
 description = "Restore missing site files + state from Drive (never overwrites local files)"
 run = "./bin/tf-env scripts/site_sync.sh restore"
 
+[tasks."provider:switch"]
+description = "One time: move the state from filipowm/unifi to ubiquiti-community/unifi (forgets, then re-imports; shows the plan, never applies)"
+run = "scripts/provider_switch.sh"
+
 [tasks.apply]
 description = "Snapshot the controller, apply the plan saved by `mise run plan`, back up site files: mise run apply [-- \"note\"]"
 run = "scripts/apply.sh"
@@ -157,10 +161,6 @@ run = "./bin/bws-creds python3 scripts/adguard_secret.py"
 [tasks."dns:check"]
 description = "Read-only: list connected devices that send AdGuard few or no DNS queries (may be bypassing it)"
 run = "./bin/tf output -json expected | ./bin/tf-env python3 scripts/dns_check.py"
-
-[tasks.ips]
-description = "Set intrusion prevention (IPS) from var.ips through the controller API; idempotent. -- --show prints the console's setting"
-run = "./bin/tf output -json expected | ./bin/tf-env python3 scripts/ips.py"
 
 [tasks."adguard:local-dns"]
 description = "Make AdGuard forward the local domain (home.arpa) and short names to the gateway; idempotent"

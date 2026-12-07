@@ -4,7 +4,8 @@
 Reads `tofu output -json expected` on stdin and compares it with the
 controller using GET requests only (it never changes anything):
 networks (VLAN, subnet, mDNS), zone membership, `tofu:` policies being
-present and enabled, SSID -> network mapping, DHCP reservations and their
+present, enabled and in order, SSID -> network mapping, intrusion prevention,
+DHCP reservations and their
 local DNS names, device assignments and Proxmox guests left on Default. Exits
 non-zero on any mismatch.
 
@@ -18,7 +19,48 @@ sys.path.insert(0, os.path.dirname(__file__))
 from unifi_api import Client  # noqa: E402  (shared read-only HTTP client)
 from move_ports import PROXMOX_OUI, assignments, vm_hosts  # noqa: E402
 from wlan_ppsk import band_ok  # noqa: E402
-import ips as ips_setting  # noqa: E402
+
+
+def read_ips(c):
+    for s in c.get(c.v1 + "/get/setting/ips"):
+        if s.get("key") == "ips":
+            return s
+    return None
+
+
+def wanted_ips(ips, name_to_id):
+    """The IPS fields security.tf sets, with network names turned into IDs. Raises KeyError for a missing network."""
+    return {
+        "ips_mode": ips["mode"],
+        "advanced_filtering_preference": "manual",
+        "enabled_networks": [name_to_id[n] for n in ips["networks"]],
+        "enabled_categories": list(ips["categories"]),
+    }
+
+
+def differences(current, wanted):
+    """The wanted fields whose value differs from current (lists compared as sets)."""
+    out = {}
+    for k, v in wanted.items():
+        have = current.get(k)
+        same = set(have or []) == set(v) if isinstance(v, list) else have == v
+        if not same:
+            out[k] = v
+    return out
+
+
+def order_problems(pols, order):
+    """Zone pairs whose policies run in the wrong order. pols: name -> policy
+    (with the controller's "index"); order: lists of names in the order they
+    must run. Policies missing from pols are reported by the presence check."""
+    out = []
+    for names in order:
+        idx = [pols[n].get("index") for n in names if n in pols]
+        if any(i is None for i in idx):
+            continue
+        if idx != sorted(idx):
+            out.append(names)
+    return out
 
 
 def main():
@@ -57,6 +99,12 @@ def main():
         pols = {p.get("name"): p for p in c.get(v2 + "/firewall-policies")}
         for pname in exp.get("policies", []):
             check(pname in pols and pols[pname].get("enabled", True), f"policy '{pname}' present and enabled")
+        wrong = order_problems(pols, exp.get("policy_order") or [])
+        for names in wrong:
+            check(False, "policies in order " + " > ".join(names)
+                  + " (drag them into this order in the UniFi app: Settings > Security > Zone Matrix)")
+        if exp.get("policy_order") and not wrong:
+            check(True, f"allows run before blocks in {len(exp['policy_order'])} zone pairs")
 
     if exp.get("wlans"):
         wl = {w.get("name"): w for w in c.get(v1 + "/rest/wlanconf")}
@@ -82,12 +130,12 @@ def main():
 
     want_ips = exp.get("ips")
     if want_ips:
-        have = ips_setting.read_ips(c) or {}
+        have = read_ips(c) or {}
         try:
-            left = ips_setting.differences(have, ips_setting.wanted_fields(want_ips, {n.get("name"): n["_id"] for n in nets}))
+            left = differences(have, wanted_ips(want_ips, {n.get("name"): n["_id"] for n in nets}))
         except KeyError as e:
             left = {"enabled_networks": f"network {e} missing"}
-        check(not left, f"IPS {want_ips['mode']} on {len(want_ips['networks'])} networks (if not: mise run ips)"
+        check(not left, f"IPS {want_ips['mode']} on {len(want_ips['networks'])} networks (if not: mise run plan, then apply)"
               + (f" (got mode {have.get('ips_mode')})" if left else ""))
 
     sta = c.get(v1 + "/stat/sta")

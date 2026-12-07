@@ -40,6 +40,12 @@ variable "discovered" {
     zones    = optional(map(string), {})
     wlans    = optional(map(string), {})
     policies = optional(map(string), {})
+    # MACs of every client the controller knows, and local DNS records by
+    # name: reservations and the console's name are adopted from these.
+    clients     = optional(list(string), [])
+    dns_records = optional(map(string), {})
+    # Site whose settings (IPS) are adopted. null until discover has run.
+    settings_site = optional(string)
   })
   default = {}
 }
@@ -176,18 +182,17 @@ variable "local_domain" {
 
 variable "ips" {
   description = <<-EOT
-    Intrusion prevention, set by mise run ips (security.tf). mode: ips
-    (block), ids (log only) or disabled (leave the console's setting alone). categories: the threat
-    categories to match; the default leaves out the noisy ones.
+    Intrusion prevention (security.tf). mode: ips (block), ids (log only) or
+    disabled (off). categories: the threat categories to match; the default
+    leaves out the noisy ones. Use only names the console offers: it drops
+    unknown ones, and the apply then fails.
   EOT
   type = object({
     mode = optional(string, "ips")
     categories = optional(list(string), [
-      "botcc", "botcc-portgrouped", "ciarmy", "compromised", "dshield", "drop",
-      "malicious-hosts", "threatview-cs-c2", "3coresec", "dark-web-blocker-list",
-      "emerging-malware", "adware-pup", "coinminer", "exploit-kit", "phishing", "current-events",
-      "emerging-exploit", "emerging-attackresponse", "emerging-shellcode", "emerging-worm",
-      "emerging-scan", "emerging-dos", "emerging-mobile", "emerging-activex",
+      "botcc", "ciarmy", "compromised", "dshield", "malicious-hosts", "dark-web-blocker-list",
+      "emerging-malware", "emerging-exploit", "emerging-attackresponse", "emerging-shellcode",
+      "emerging-worm", "emerging-scan", "emerging-dos", "emerging-mobile", "emerging-activex",
       "emerging-webserver", "emerging-webapps", "emerging-webclient", "emerging-sql",
       "emerging-netbios", "emerging-rpc", "emerging-snmp", "emerging-telnet", "emerging-ftp",
       "emerging-tftp", "emerging-smtp", "emerging-imap", "emerging-pop3", "emerging-voip",

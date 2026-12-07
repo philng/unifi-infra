@@ -28,8 +28,8 @@ locals {
 resource "unifi_firewall_zone" "custom" {
   for_each = local.custom_zones
 
-  name     = each.value
-  networks = [unifi_network.this[each.key].id]
+  name        = each.value
+  network_ids = [unifi_network.this[each.key].id]
 
   lifecycle {
     prevent_destroy = true

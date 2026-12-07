@@ -87,6 +87,11 @@ def main():
     except Exception as e:  # ZBF not enabled yet
         print(f"warning: could not read zone-based firewall ({e}); is ZBF enabled?", file=sys.stderr)
         zones, policies = [], []
+    try:
+        dns_records = c.get(v2 + "/static-dns")
+    except Exception as e:
+        print(f"warning: could not read local DNS records ({e})", file=sys.stderr)
+        dns_records = []
 
     vlan_map = dict(PLAN_VLANS)
     vlan_map[a.homelab_vlan] = "homelab"
@@ -94,7 +99,12 @@ def main():
         sys.exit("Main SSID name unknown: set TF_VAR_ssid_base in Bitwarden (mise run secrets:setup).")
     ssid_map = {a.ssid_base: "home", f"{a.ssid_base}-IoT": "home_iot", f"{a.ssid_base}-Guest": "home_guest"}
 
-    discovered = {"networks": {}, "zones": {}, "wlans": {}, "policies": {}}
+    discovered = {"networks": {}, "zones": {}, "wlans": {}, "policies": {},
+                  # Reservations and the console's DNS name are adopted from these.
+                  "clients": sorted({(u.get("mac") or "").lower() for u in clients if u.get("mac")}),
+                  "dns_records": {r["key"]: r["_id"] for r in dns_records if r.get("key") and r.get("_id")},
+                  # The site's settings (IPS) always exist and are adopted.
+                  "settings_site": c.site}
     lan_prefix = None
     existing = []  # (resource_type, name, id, label)
     used = set()
@@ -157,7 +167,7 @@ def main():
         if name.startswith("tofu: "):
             discovered["policies"][name[len("tofu: "):]] = pid
         else:
-            existing.append(("unifi_firewall_zone_policy", slug(name, used), pid, name))
+            existing.append(("unifi_firewall_policy", slug(name, used), pid, name))
 
     summary.append("DEVICES")
     for d in devices:

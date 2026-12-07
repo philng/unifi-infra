@@ -1,9 +1,13 @@
 # unifi-infra
 
 The home UniFi network (UCG Fiber) as code, using OpenTofu and the community
-[`filipowm/unifi`](https://search.opentofu.org/provider/filipowm/unifi/latest)
-provider (v1.1, which supports Zone-Based Firewall). Secrets come from
-Bitwarden Secrets Manager and never go into git or plain files in the repo.
+[`ubiquiti-community/unifi`](https://search.opentofu.org/provider/ubiquiti-community/unifi/latest)
+provider (pinned to 0.70.1; it supports Zone-Based Firewall and IPS). Secrets
+come from Bitwarden Secrets Manager and never go into git or plain files in
+the repo.
+
+**Coming from the filipowm/unifi provider?** Run the one-time switch first,
+see [Switching provider](#switching-provider).
 
 ## Quick start
 
@@ -151,43 +155,40 @@ allows return traffic only, and `tofu: <a>-to-<b>` after it blocks the rest. So
 replies to connections opened from the other side still get through. You can
 see the result in the UniFi app under *Settings → Security → Zone Matrix*.
 
+Order matters: in each zone pair the allows have to run before the blocks.
+The provider can't reorder policies (the console puts each new one at the
+end of its pair), so OpenTofu creates every block after every allow, and
+`mise run verify` checks the order on the console. If it reports a pair out of
+order, drag the policies into the order it prints in the Zone Matrix.
+
 ### Intrusion prevention
 
 IPS (*Settings → CyberSecure → Protection* in the UniFi app) is on in
 blocking mode for every network, Default included. It matches the real-threat
-categories: malware, botnet control, exploits, scanners, phishing and
-known-bad hosts. It leaves out the noisy ones that mostly flag normal home
-traffic: policy, info, hunting and JA3 (ordinary apps and smart-home devices),
-DNS (AdGuard's encrypted upstreams), SCADA (Home Assistant integrations like
-Modbus), ICMP info, P2P, games, chat, "inappropriate" and Tor.
+categories: malware, botnet control, exploits, scanners and known-bad hosts.
+It leaves out the noisy ones that mostly flag normal home traffic: policy,
+info, hunting and JA3 (ordinary apps and smart-home devices), DNS (AdGuard's
+encrypted upstreams), SCADA (Home Assistant integrations like Modbus), ICMP
+info, P2P, games, chat, "inappropriate" and Tor.
 
-The provider can't turn IPS on with current firmware, so a script sets it
-through the controller API, the way the UniFi app does. Run it after an
-apply that changes networks or `ips` (rerunning it is safe, and `mise run
-verify` says when it's needed):
+OpenTofu manages it (`security.tf`), so it's set by `mise run apply` like
+everything else. Only the mode, the networks, the categories, advanced
+filtering (manual, without which the console ignores the rest) and memory
+optimization are set. Everything else in the setting (alert suppressions and
+allow-list entries you add in the app, ad blocking, the honeypot) stays as the
+console has it. If a device you trust gets blocked, suppress that alert in the
+app (*Settings → CyberSecure → Protection*, or from the alert itself).
 
-```sh
-mise run ips
-```
-
-It only changes the mode, the networks and the categories (and sets advanced
-filtering to manual, without which the console ignores them). Everything else
-in the setting (memory optimization, alert suppressions you add in the app)
-stays as the console has it. If a device you trust gets blocked, suppress that alert
-in the app (*Settings → CyberSecure → Protection*, or from the alert itself).
-To log matches without blocking, or change the categories, set `ips` in
-`site.auto.tfvars`; `mode = "disabled"` leaves the console's setting alone:
+To log matches without blocking, change the categories, or turn IPS off, set
+`ips` in `site.auto.tfvars` (`mode` is `ips`, `ids` or `disabled`), then plan
+and apply:
 
 ```hcl
 ips = { mode = "ids" }
 ```
 
-If it says the console didn't keep the setting, this prints the setting as
-the console has it:
-
-```sh
-mise run ips -- --show
-```
+Use only category names the console offers: it drops names it doesn't know,
+and the apply then fails.
 
 ### Fixed addresses and names
 
@@ -331,7 +332,7 @@ Then it shows what it would change and asks first:
 
 `<SSID>-IoT` has two passwords (private pre-shared keys): the IoT password
 (`TF_VAR_wifi_passphrase_iot`) puts a device on IoT, and the Cameras key
-(`WIFI_PPSK_CAMERAS`) puts it on Cameras. The provider can't manage these
+(`WIFI_PPSK_CAMERAS`) puts it on Cameras. OpenTofu doesn't manage these
 keys, so a script sets them through the controller API. It also keeps the
 SSID on 2.4 GHz only, because most smart devices are 2.4 GHz only and some
 fail to join or keep dropping when the same SSID is on 5 GHz too:
@@ -507,6 +508,51 @@ then run:
 
 The plan should show only imports (**N to import, 0 to add, 0 to change, 0 to
 destroy**). Apply it with `mise run apply`.
+
+### Switching provider
+
+Until December 2026 this repo used the `filipowm/unifi` provider. The two
+providers can't read each other's state, so moving to `ubiquiti-community/unifi`
+rebuilds the state once: it forgets every object (in OpenTofu only, nothing
+on the console changes) and imports it again under the new provider. It happens once,
+on the machine that holds the state, as part of the usual:
+
+```sh
+git pull && ./bootstrap.sh
+```
+
+`bootstrap.sh` sees that the state still uses the old provider and runs
+`mise run provider:switch`. That takes a snapshot of the console, keeps a copy
+of the state and of `existing.generated.tf` (as `*.pre-provider-switch`),
+forgets everything, reruns discovery, regenerates the read-only config and
+shows the plan. It never applies. Rerunning it is safe.
+
+The plan should show **about 63 to import, 0 to add, 6 to change, 0 to
+destroy** (more changes if you have more fixed clients). The changes are
+expected and harmless:
+
+* the two SSIDs managed here (`unifi_wlan.this`): `passphrase`. An import
+  can't read the Wi-Fi password back, so the one from Bitwarden is sent once.
+  It's the same password, so devices stay connected, though the access points
+  may take a few seconds to reapply the SSID.
+* every fixed client (`unifi_client.reservation`): `skip_forget_on_destroy`
+  false → true, which only tells OpenTofu never to forget the device's history.
+
+Anything else (an add, a destroy, a change to a network, zone, policy or
+`existing_*`) means stop. Otherwise:
+
+```sh
+mise run apply -- "provider switch"
+```
+
+```sh
+mise run verify
+```
+
+`mise run ips` is gone: IPS is now part of the plan (see
+[Intrusion prevention](#intrusion-prevention)). The policy order entries are
+gone too, because the new provider can't manage order; the console keeps the
+order it has, and `verify` checks it.
 
 ## One-time setup
 
@@ -789,7 +835,7 @@ skipped, and nothing reruns on merge), using the same pinned tools through
 * `tofu validate`: syntax and types
 * `tofu test`: offline plan tests against a mocked UniFi provider. They cover
   the network plan (VLANs, subnets, mDNS, Guest in Hotspot, Homelab isolation
-  policies and their order, SSIDs), Home Assistant on Homelab with the Caséta
+  policies and their order, SSIDs, IPS), Home Assistant on Homelab with the Caséta
   bridge on IoT (allow-before-block ordering), fixed IPs from discovered MACs,
   subnets following `lan_prefix`, fixed addresses and names (including
   clashes and out-of-range hosts), and AdGuard DNS with and without the
@@ -819,7 +865,7 @@ on Default.
 | `variables.tf`, `terraform.tfvars` | settings (generic only) |
 | `site.auto.tfvars` | your device-specific overrides (gitignored) |
 | `networks.tf`, `zones.tf`, `policies.tf`, `wlans.tf`, `clients.tf` | the network plan |
-| `security.tf` | intrusion prevention settings (applied by `mise run ips`) |
+| `security.tf` | intrusion prevention (IPS) settings |
 | `imports.tf` | adopts existing objects that match the plan |
 | `existing_imports.tf`, `existing.generated.tf` | generated: everything else, read-only (gitignored) |
 | `outputs.tf` | addresses, IDs, and what `verify` expects |
@@ -832,11 +878,11 @@ on Default.
 | `scripts/dns_check.py` | lists devices that may be bypassing AdGuard (`mise run dns:check`) |
 | `scripts/fixed_add.py` | writes a device's `fixed_clients` line from the controller (`mise run fixed:add`) |
 | `scripts/adguard_local_dns.py` | makes AdGuard forward `home.arpa` and short names to the gateway (`mise run adguard:local-dns`) |
-| `scripts/ips.py` | sets intrusion prevention through the controller API (`mise run ips`) |
 | `scripts/adguard_secret.py` | copies the AdGuard login from your vault into Secrets Manager (`mise run secrets:adguard`) |
 | `scripts/wlan_ppsk.py` | puts the Cameras key on the IoT SSID (`mise run wifi:ppsk`) |
 | `scripts/verify.py` | read-only check against the controller (`mise run verify`) |
 | `scripts/apply.sh` | snapshot, apply the saved plan, back up site files (`mise run apply`) |
+| `scripts/provider_switch.sh` | one-time move of the state to the new provider (`mise run provider:switch`) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/site_sync.sh` | backs up / restores gitignored site files and state to Drive |
 | `scripts/backup_check.sh` | diagnoses the Drive backup remote (`mise run backup:check`) |

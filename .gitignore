@@ -26,3 +26,6 @@ existing.generated.tf
 existing.generated.new.tf
 *.auto.tfvars.json
 site.auto.tfvars
+
+# Copies kept by `mise run provider:switch` (encrypted state, old generated config)
+*.pre-provider-switch

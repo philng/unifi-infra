@@ -12,10 +12,9 @@ locals {
   lutron_mac  = try(coalesce(var.lutron_bridge.mac, lookup(var.client_macs, "lutron", null)), null)
   adguard_mac = try(coalesce(var.adguard.mac, lookup(var.client_macs, "adguard", null)), null)
 
-  # Default (Mgmt) is imported read-only; it's only looked up when a fixed
-  # client lives on it or the console gets a name (below).
-  use_default = var.console_name != null || anytrue([for c in values(var.fixed_clients) : c.network == "default"])
-  subnet_of   = merge(local.network_subnets, local.use_default ? { default = data.unifi_network.default[0].subnet } : {})
+  # Default (Mgmt) is imported read-only and only looked up (data source
+  # below), for fixed clients on it, the console's name and IPS.
+  subnet_of = merge(local.network_subnets, { default = data.unifi_network.default.subnet })
 
   reservations = merge(
     local.haos_mac == null ? {} : {
@@ -37,18 +36,19 @@ locals {
 }
 
 data "unifi_network" "default" {
-  count = local.use_default ? 1 : 0
-  name  = "Default"
+  name = "Default"
 }
 
-resource "unifi_user" "reservation" {
+resource "unifi_client" "reservation" {
   for_each = local.reservations
 
   name             = each.value.name
   mac              = lower(each.value.mac)
   fixed_ip         = each.value.ip
   local_dns_record = "${each.value.dns}.${var.local_domain}"
-  network_id       = each.value.network == "default" ? data.unifi_network.default[0].id : unifi_network.this[each.value.network].id
+  # The network the fixed IP belongs to. (network_id would be a Network
+  # Override, which forces the device onto that network: not used here.)
+  fixed_ip_network_id = each.value.network == "default" ? data.unifi_network.default.id : unifi_network.this[each.value.network].id
 
   # Take over the existing client record instead of failing, and never
   # forget the client's history if this resource is removed.
@@ -69,9 +69,9 @@ resource "unifi_user" "reservation" {
 resource "unifi_dns_record" "console" {
   count = var.console_name == null ? 0 : 1
 
-  name   = "${var.console_name}.${var.local_domain}"
-  type   = "A"
-  record = cidrhost(data.unifi_network.default[0].subnet, 1)
+  name        = "${var.console_name}.${var.local_domain}"
+  record_type = "A"
+  value       = cidrhost(data.unifi_network.default.subnet, 1)
 
   lifecycle {
     precondition {

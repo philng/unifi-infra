@@ -54,15 +54,21 @@ resource "unifi_network" "this" {
 
   name    = each.value.name
   purpose = each.value.purpose
-  vlan_id = each.value.vlan_id
+  vlan    = each.value.vlan_id
   # Gateway address is .1 of the subnet.
   subnet = "${cidrhost(each.value.subnet, 1)}/${split("/", each.value.subnet)[1]}"
 
-  dhcp_enabled = true
-  dhcp_start   = cidrhost(each.value.subnet, 100) # .2-.99 stay free for fixed addresses (clients.tf)
-  dhcp_stop    = cidrhost(each.value.subnet, 254)
-  dhcp_lease   = 86400
-  dhcp_dns     = local.dhcp_dns_on ? concat([local.adguard_ip], var.adguard.fallback_dns ? [cidrhost(each.value.subnet, 1)] : []) : null
+  dhcp_server = {
+    enabled   = true
+    start     = cidrhost(each.value.subnet, 100) # .2-.99 stay free for fixed addresses (clients.tf)
+    stop      = cidrhost(each.value.subnet, 254)
+    leasetime = "24h0m0s"
+    # null leaves the network's DNS setting as the controller has it.
+    dns = local.dhcp_dns_on ? {
+      enabled = true
+      servers = concat([local.adguard_ip], var.adguard.fallback_dns ? [cidrhost(each.value.subnet, 1)] : [])
+    } : null
+  }
   # The gateway registers each DHCP client's hostname as <hostname>.home.arpa,
   # so Proxmox guests and other devices get a name without a fixed address.
   domain_name = var.local_domain
