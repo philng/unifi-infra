@@ -19,6 +19,9 @@ locals {
     homelab = "Homelab"
   }
 
+  # Zone names on the console, by key (verify looks zones up by name).
+  zone_names = merge(var.builtin_zone_names, local.custom_zones)
+
   zone_ids = merge(
     { for k, z in data.unifi_firewall_zone.builtin : k => z.id },
     { for k, z in unifi_firewall_zone.custom : k => z.id },

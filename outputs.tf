@@ -45,6 +45,10 @@ output "expected" {
       for pair, keys in local.policy_pairs : [for k in keys : "tofu: ${k}"]
       if length(distinct([for k in keys : local.policies[k].action])) > 1
     ]
+    # Zone pairs whose "cannot initiate" policies restate the console's own
+    # default: new connections between zones are blocked unless a policy
+    # allows them. verify checks the default without the tofu: policies.
+    default_block = sort([for k, p in local.base_policies : [local.zone_names[p.src], local.zone_names[p.dst]] if try(p.replies, false)])
     wlans = merge(
       { for k, w in local.wlans : w.name => local.networks[w.network].name },
       { "${var.ssid_base}-IoT" = local.networks["iot"].name },
