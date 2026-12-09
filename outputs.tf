@@ -48,7 +48,9 @@ output "expected" {
     # Zone pairs whose "cannot initiate" policies restate the console's own
     # default: new connections between zones are blocked unless a policy
     # allows them. verify checks the default without the tofu: policies.
-    default_block = sort([for k, p in local.base_policies : [local.zone_names[p.src], local.zone_names[p.dst]] if try(p.replies, false)])
+    default_block = [for k in sort([for k, p in local.base_policies : k if try(p.replies, false)]) :
+      [local.zone_names[local.base_policies[k].src], local.zone_names[local.base_policies[k].dst]]
+    ]
     wlans = merge(
       { for k, w in local.wlans : w.name => local.networks[w.network].name },
       { "${var.ssid_base}-IoT" = local.networks["iot"].name },
