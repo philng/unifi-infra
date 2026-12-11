@@ -15,9 +15,12 @@ if ! command -v mise >/dev/null 2>&1; then
   export PATH="$HOME/.local/bin:$PATH"
 fi
 mise trust -q . && mise install
-# Use the pinned tools and mise.toml's [env] (e.g. UNIFI_BACKUP_REMOTE) for the
+# Use the pinned tools and mise.toml's [env] (e.g. DRIVE_BACKUP_FOLDER) for the
 # rest of this script, even if mise isn't activated in your shell.
 eval "$(mise env -s bash)"
+# Shared tools at pinned versions and checksums: bws-kit, drive-backup.
+scripts/tools.sh
+export PATH="$PWD/.tools/bin:$PATH"
 
 step "Bitwarden credentials"
 for name in BWS_ACCESS_TOKEN BWS_PROJECT_ID; do
@@ -41,16 +44,13 @@ elif ! git diff --quiet -- .terraform.lock.hcl; then
   echo ".terraform.lock.hcl changed: commit it if you meant to change the provider (README: Provider checksums)."
 fi
 
-step "Encrypted Drive backup remote"
-# Same as `mise run backup:check`: creates the folder on first run and prints
-# rclone's own error if something's wrong.
-ok_file="${XDG_CACHE_HOME:-$HOME/.cache}/unifi-infra/backup-check.ok"
-if [ -n "$(find "$ok_file" -mtime -7 2>/dev/null)" ] &&
-   [ "$(cat "$ok_file")" = "gdrive:${UNIFI_BACKUP_DRIVE_PATH:-Backups/unifi-infra}" ]; then
-  echo "worked in the last 7 days (mise run backup:check to test again)"
-elif ! bin/tf-env scripts/backup_check.sh; then
-  echo "WARNING: Drive backup remote not working (see above); snapshots will stay local only."
-  echo "Fix it, then check again with: mise run backup:check"
+step "Encrypted Drive backup"
+# Moves the Drive sign-in and keys to drive-backup's own Bitwarden project the
+# first time, creates anything missing, then checks it (skipped for 7 days
+# after a pass; mise run backup:check always runs it).
+if ! scripts/drive_setup.sh; then
+  echo "WARNING: Drive backup not working (see above); snapshots will stay local only."
+  echo "If it says invalid_grant: mise run secrets:drive-signin. Then: mise run backup:check"
 fi
 
 step "Site files"
@@ -62,7 +62,7 @@ if [ -f site.auto.tfvars ] && grep -qE '^[[:space:]]*stage[[:space:]]*=' site.au
 fi
 rm -f switch_ports.auto.tfvars.json
 # Another machine may already have set up: pull its site files from Drive.
-[ -f existing_imports.tf ] || bin/tf-env scripts/site_sync.sh restore >/dev/null 2>&1 || true
+[ -f existing_imports.tf ] || scripts/site_sync.sh restore >/dev/null 2>&1 || true
 
 # One time: a state from the old filipowm/unifi provider is moved to the new
 # one (README: Switching provider). Like the rest, it stops at the plan.

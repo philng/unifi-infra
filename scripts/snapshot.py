@@ -19,17 +19,17 @@ The folder holds:
   reservations.json    clients with fixed IPs
   settings.json        site settings (mDNS, etc.)
 
-Then the folder is packed into one archive and uploaded to an rclone crypt
-remote (Google Drive, encrypted client-side) named by $UNIFI_BACKUP_REMOTE
-(default "unifibackup"), as <remote>:<name>.tar.gz (readable name on Drive,
-encrypted contents). One file instead of one per JSON dump: Drive is slow per
-file, not per byte. If that remote isn't configured, or the upload fails, it
+Then the folder is packed into one archive and uploaded to Google Drive with
+drive-backup (encrypted on this machine first), as <name>.tar.gz in
+$DRIVE_BACKUP_FOLDER (readable name on Drive, encrypted contents). One file
+instead of one per JSON dump: Drive is slow per file, not per byte. If
+drive-backup isn't installed or set up, or the upload fails, it
 warns and carries on: the local snapshot already exists, so a Drive hiccup
 shouldn't block a network change. Pass --no-upload to skip it.
 
 Old local snapshots hold Wi-Fi passwords in plain text, so after each snapshot
 only the newest $UNIFI_SNAPSHOT_KEEP (default 5) are kept on this machine. An
-older one is deleted only once its archive is on the encrypted remote; one
+older one is deleted only once its archive is on Drive; one
 that isn't stays, and the script says so. 0 keeps everything.
 
 Only the backup request is a POST; it creates a backup file on the console and
@@ -118,48 +118,31 @@ def note_text(stamp, note, changes, applying=False):
 SNAPSHOT_DIR = re.compile(r"^\d{8}T\d{6}Z-")
 
 
-def remote_name():
-    return os.environ.get("UNIFI_BACKUP_REMOTE", "unifibackup").rstrip(":")
-
-
-def remote_ready(remote):
-    """True if rclone is installed and the remote is configured."""
-    if not shutil.which("rclone"):
-        return False
-    remotes = subprocess.run(["rclone", "listremotes"], capture_output=True, text=True).stdout.split()
-    return f"{remote}:" in remotes
+def remote_ready():
+    """True if drive-backup (the encrypted Drive copy, README: Off-site backups) is installed."""
+    return bool(shutil.which("drive-backup"))
 
 
 def upload(folder, name):
-    remote = remote_name()
-    if not shutil.which("rclone"):
-        print("warning: rclone not installed (mise install); snapshot NOT uploaded", file=sys.stderr)
+    if not remote_ready():
+        print("warning: drive-backup not installed (./bootstrap.sh); snapshot NOT uploaded", file=sys.stderr)
         return
-    if not remote_ready(remote):
-        print(f"warning: rclone remote '{remote}:' not configured (see README, Off-site backups); "
-              "snapshot NOT uploaded", file=sys.stderr)
-        return
-    dest = f"{remote}:{name}.tar.gz"
     with tempfile.TemporaryDirectory() as tmp:
         archive = os.path.join(tmp, f"{name}.tar.gz")
         with tarfile.open(archive, "w:gz") as tar:
             tar.add(folder, arcname=name)
-        limit = int(os.environ.get("UNIFI_BACKUP_TIMEOUT", "300"))
-        try:
-            r = subprocess.run(["rclone", "copyto", archive, dest], stdin=subprocess.DEVNULL, timeout=limit)
-        except subprocess.TimeoutExpired:
-            print(f"warning: upload to {dest} took over {limit}s and was stopped; local copy kept "
-                  "(diagnose: mise run backup:check)", file=sys.stderr)
-            return
+        # drive-backup stops a stalled upload itself (DRIVE_BACKUP_TIMEOUT in mise.toml).
+        r = subprocess.run(["drive-backup", "put", archive, f"{name}.tar.gz"], stdin=subprocess.DEVNULL)
     if r.returncode == 0:
-        print(f"  uploaded to {dest} (encrypted)")
+        print(f"  uploaded to Drive as {name}.tar.gz (encrypted)")
     else:
-        print(f"warning: upload to {dest} failed (rclone exit {r.returncode}); local copy kept", file=sys.stderr)
+        print(f"warning: upload to Drive failed (exit {r.returncode}); local copy kept "
+              "(diagnose: mise run backup:check)", file=sys.stderr)
 
 
 def prune_plan(local, uploaded, keep):
     """(delete, kept_not_uploaded): local snapshot folders past the newest `keep`
-    whose archive is on the remote, and those that stay because it isn't."""
+    whose archive is on Drive, and those that stay because it isn't."""
     if keep <= 0:
         return [], []
     old = sorted((n for n in local if SNAPSHOT_DIR.match(n)), reverse=True)[keep:]
@@ -168,44 +151,39 @@ def prune_plan(local, uploaded, keep):
 
 
 def prune(out_dir, keep):
-    """Delete old local snapshots that are safely on the encrypted remote."""
+    """Delete old local snapshots that are safely on Drive."""
     if keep <= 0 or not os.path.isdir(out_dir):
         return
     local = [n for n in os.listdir(out_dir) if os.path.isdir(os.path.join(out_dir, n))]
     if len([n for n in local if SNAPSHOT_DIR.match(n)]) <= keep:
         return
-    remote = remote_name()
-    if not remote_ready(remote):
-        print(f"note: old local snapshots kept: remote '{remote}:' isn't set up to check they're backed up",
+    if not remote_ready():
+        print("note: old local snapshots kept: drive-backup isn't installed to check they're backed up",
               file=sys.stderr)
         return
-    try:
-        r = subprocess.run(["rclone", "lsf", f"{remote}:", "--files-only", "--max-depth", "1"],
-                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-    except subprocess.TimeoutExpired:
-        r = None
-    if r is None or r.returncode != 0:
-        print("note: old local snapshots kept: couldn't list the remote", file=sys.stderr)
+    r = subprocess.run(["drive-backup", "ls"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        print("note: old local snapshots kept: couldn't list the backups on Drive", file=sys.stderr)
         return
     delete, stay = prune_plan(local, set(r.stdout.split()), keep)
     for n in delete:
         shutil.rmtree(os.path.join(out_dir, n))
     if delete:
-        print(f"  removed {len(delete)} old local snapshot(s), kept the newest {keep} (all are on {remote}:)")
+        print(f"  removed {len(delete)} old local snapshot(s), kept the newest {keep} (all are on Drive)")
     if stay:
-        print(f"note: {len(stay)} old local snapshot(s) kept because they aren't on {remote}: yet: "
+        print(f"note: {len(stay)} old local snapshot(s) kept because they aren't on Drive yet: "
               + ", ".join(stay), file=sys.stderr)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--allow-no-unf", action="store_true", help="continue if the .unf backup fails")
-    ap.add_argument("--no-upload", action="store_true", help="don't upload to the rclone remote")
+    ap.add_argument("--no-upload", action="store_true", help="don't upload to Drive")
     ap.add_argument("--out-dir", default=os.path.join(ROOT, "snapshots"))
     ap.add_argument("--note", default="", help="what this snapshot is for; becomes part of its name")
     ap.add_argument("--plan", help="saved plan to describe (apply passes tfplan)")
     ap.add_argument("--keep", type=int, default=int(os.environ.get("UNIFI_SNAPSHOT_KEEP", "5")),
-                    help="local snapshots to keep; older ones on the remote are deleted (0 keeps all)")
+                    help="local snapshots to keep; older ones already on Drive are deleted (0 keeps all)")
     a = ap.parse_args()
 
     c = Client()

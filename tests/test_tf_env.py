@@ -17,7 +17,6 @@ class TfEnvQuoting(unittest.TestCase):
             shutil.copy(os.path.join(BIN, "tf-env"), b)
             for name, body in {
                 "bws-creds": 'export BWS_PROJECT_ID=p\nexec "$@"\n',
-                "backup-path-env": 'exec "$@"\n',
                 # Like the real `bws run`: drop options, join the command with spaces, run it with sh -c.
                 "bws": 'shift 3; [ "$1" = -- ] && shift; exec sh -c "$*"\n',
             }.items():

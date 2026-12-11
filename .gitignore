@@ -29,3 +29,6 @@ site.auto.tfvars
 
 # Copies kept by `mise run provider:switch` (encrypted state, old generated config)
 *.pre-provider-switch
+
+# Pinned shared tools (scripts/tools.sh)
+.tools/

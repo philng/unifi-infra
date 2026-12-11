@@ -3,8 +3,8 @@
 Bitwarden vault, as one secure note ("unifi-infra recovery keys").
 
 Why: if the Secrets Manager project (or its machine account) were ever lost,
-these keys are the only way to read the encrypted OpenTofu state and the
-encrypted Drive backups.
+this key is the only way to read the encrypted OpenTofu state. The Drive
+backup's keys are escrowed by drive-backup (`drive-backup setup`).
 
 * Reads the keys with `bws` (BWS_ACCESS_TOKEN / BWS_PROJECT_ID, see bin/bws-creds).
 * Writes them with the Bitwarden password manager CLI `bw`. If `bw` isn't
@@ -25,12 +25,12 @@ import subprocess
 import sys
 
 NOTE_NAME = "unifi-infra recovery keys"
-KEYS = ("TF_VAR_state_passphrase", "UNIFI_BACKUP_PASSWORD", "UNIFI_BACKUP_SALT")
+KEYS = ("TF_VAR_state_passphrase",)
 NOTE_TEXT = (
     "Recovery keys for the unifi-infra repo, copied from Bitwarden Secrets Manager "
     "by `mise run secrets:escrow`.\n"
-    "TF_VAR_state_passphrase decrypts the OpenTofu state. UNIFI_BACKUP_PASSWORD and "
-    "UNIFI_BACKUP_SALT decrypt the Drive backups (rclone crypt password and salt).\n"
+    "TF_VAR_state_passphrase decrypts the OpenTofu state. The Drive backups' keys are in the "
+    "separate \"drive-backup recovery keys\" note.\n"
     "If the Secrets Manager project is lost, recreate these secrets there with the "
     "same values (README: One-time setup)."
 )

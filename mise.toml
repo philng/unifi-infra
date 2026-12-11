@@ -5,7 +5,7 @@
 opentofu = "1.10.7"
 "aqua:bitwarden/sdk-sm" = "2.0.0" # bws, Bitwarden Secrets Manager CLI
 tflint = "0.59.1"
-rclone = "1.71.2" # encrypted off-site copy of pre-apply snapshots
+rclone = "1.71.2" # used by drive-backup (scripts/tools.sh) for the encrypted Drive copy
 "aqua:bitwarden/clients" = "2026.11.1" # bw, Bitwarden password manager CLI (secrets:escrow)
 python = "3.12"
 
@@ -13,23 +13,15 @@ python = "3.12"
 # Secrets are never set here: BWS_ACCESS_TOKEN and BWS_PROJECT_ID come from
 # your shell (e.g. a keychain), and `bws run` injects the rest per command.
 TF_IN_AUTOMATION = "1"
-# rclone crypt remote that pre-apply snapshots are uploaded to (see README).
-UNIFI_BACKUP_REMOTE = "unifibackup"
-# Drive folder for the encrypted backups. After changing it, run
+# Shared tools pinned by scripts/tools.sh (bws-kit, drive-backup).
+_.path = ["{{config_root}}/.tools/bin"]
+# bws-kit uses the access token ./bootstrap.sh saved for this repo.
+BWS_KIT_SERVICE = "unifi-infra"
+# Drive folder for the encrypted backups (drive-backup). After changing it, run
 # `mise run backup:move -- <old/folder>` (README: Off-site backups).
-UNIFI_BACKUP_DRIVE_PATH = "Backups/unifi-infra"
-# rclone: never prompt, give up on a stalled connection instead of waiting,
-# keep retries short, and print a progress line every 15s on long transfers.
-RCLONE_ASK_PASSWORD = "false"
-RCLONE_CONTIMEOUT = "15s"
-RCLONE_TIMEOUT = "60s"
-RCLONE_RETRIES = "2"
-RCLONE_LOW_LEVEL_RETRIES = "3"
-RCLONE_STATS = "15s"
-RCLONE_STATS_ONE_LINE = "true"
-RCLONE_STATS_LOG_LEVEL = "NOTICE"
-# Upper limit for one Drive upload/download in the backup scripts.
-UNIFI_BACKUP_TIMEOUT = "300"
+DRIVE_BACKUP_FOLDER = "Backups/unifi-infra"
+# Upper limit in seconds for one Drive upload/download.
+DRIVE_BACKUP_TIMEOUT = "300"
 # Local snapshots to keep (they hold Wi-Fi passwords in plain text). Older ones
 # are deleted once they're on Drive; 0 keeps everything.
 UNIFI_SNAPSHOT_KEEP = "5"
@@ -53,8 +45,8 @@ description = "tflint + Python syntax check"
 run = [
   "tflint --init",
   "tflint --format compact",
-  "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/secrets_escrow.py scripts/drive_client.py scripts/wlan_ppsk.py scripts/move_ports.py scripts/assign_devices.py scripts/proxmox_tags.py scripts/proxmox_secret.py scripts/adguard_secret.py scripts/dns_check.py scripts/adguard_local_dns.py scripts/fixed_add.py scripts/check_public_safe.py",
-  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds bin/backup-path-env scripts/site_sync.sh scripts/backup_check.sh scripts/backup_move.sh scripts/backup_restore.sh scripts/apply.sh scripts/provider_switch.sh",
+  "python3 -m py_compile scripts/unifi_api.py scripts/discover.py scripts/protect_generated.py scripts/verify.py scripts/snapshot.py scripts/secrets_setup.py scripts/secrets_escrow.py scripts/wlan_ppsk.py scripts/move_ports.py scripts/assign_devices.py scripts/proxmox_tags.py scripts/proxmox_secret.py scripts/adguard_secret.py scripts/dns_check.py scripts/adguard_local_dns.py scripts/fixed_add.py scripts/check_public_safe.py",
+  "bash -n bootstrap.sh bin/tf bin/tf-env bin/bws-creds scripts/site_sync.sh scripts/backup_restore.sh scripts/tools.sh scripts/drive_setup.sh scripts/apply.sh scripts/provider_switch.sh",
 ]
 
 [tasks.validate]
@@ -75,9 +67,14 @@ run = "python3 scripts/check_public_safe.py"
 description = "Everything CI runs"
 depends = ["check:fmt", "check:public", "check:tools", "lint", "validate", "test"]
 
+[tasks.tools]
+description = "Install the pinned shared tools (bws-kit, drive-backup) into .tools/"
+run = "scripts/tools.sh"
+
 [tasks."check:tools"]
 description = "Pinned CLIs install and run"
-run = ["bws --version", "bw --version", "rclone version", "tofu version"]
+depends = ["tools"]
+run = ["bws --version", "bw --version", "rclone version", "tofu version", "bws-kit --version", "drive-backup --version"]
 
 # ---------- live (talks to the controller; secrets via bws) ----------
 
@@ -86,12 +83,16 @@ description = "Replace the saved Bitwarden access token (when Bitwarden answers 
 run = "bin/bws-creds token"
 
 [tasks."secrets:setup"]
-description = "Create all missing Bitwarden secrets (generates, prompts, Drive sign-in); never overwrites"
+description = "Create all missing Bitwarden secrets (generates, prompts); never overwrites. Drive backup: backup:setup"
 run = "./bin/bws-creds python3 scripts/secrets_setup.py"
 
 [tasks."secrets:drive-client"]
 description = "Use your own Google OAuth client for Drive backups: save its ID/secret in Bitwarden and sign in again"
-run = "./bin/bws-creds python3 scripts/drive_client.py"
+run = "drive-backup client"
+
+[tasks."secrets:drive-signin"]
+description = "Sign in to Google Drive again (backup:check says invalid_grant: the sign-in expired or was revoked)"
+run = "drive-backup signin"
 
 [tasks."secrets:rotate-wifi"]
 description = "Replace the generated Wi-Fi passwords (IoT, Guest, Cameras key) with new random words in Bitwarden"
@@ -113,29 +114,33 @@ run = "./bin/tf plan -out=tfplan"
 description = "Back up the controller (.unf) and dump its config as JSON to snapshots/: mise run snapshot [-- --note \"...\"]"
 run = "./bin/tf-env python3 scripts/snapshot.py"
 
+[tasks."backup:setup"]
+description = "Set up the encrypted Drive backup (one time: moves the sign-in and keys to drive-backup's Bitwarden project); safe to rerun"
+run = "scripts/drive_setup.sh"
+
 [tasks."backup:check"]
-description = "Diagnose the encrypted Drive backup remote (sign-in, folder, encrypted round trip)"
-run = "./bin/tf-env scripts/backup_check.sh"
+description = "Diagnose the encrypted Drive backup (sign-in, folder, encrypted round trip)"
+run = "scripts/drive_setup.sh --check"
 
 [tasks."backup:move"]
-description = "Move Drive backups to UNIFI_BACKUP_DRIVE_PATH after changing it (server-side): mise run backup:move -- <old/folder>"
-run = "./bin/tf-env scripts/backup_move.sh"
+description = "Move Drive backups to DRIVE_BACKUP_FOLDER after changing it (server-side): mise run backup:move -- <old/folder>"
+run = "drive-backup move-from"
 
 [tasks."backup:list"]
-description = "List snapshots stored on the encrypted Drive remote"
-run = "./bin/tf-env sh -c 'rclone lsf \"$UNIFI_BACKUP_REMOTE:\" --exclude site/ --exclude .backup-check'"
+description = "List snapshots stored on Drive"
+run = "drive-backup ls"
 
 [tasks."backup:restore"]
 description = "Download a snapshot from Drive: mise run backup:restore -- <timestamp or name>"
-run = "./bin/tf-env scripts/backup_restore.sh"
+run = "scripts/backup_restore.sh"
 
 [tasks."site:backup"]
-description = "Back up gitignored site files + encrypted state to the encrypted Drive remote"
-run = "./bin/tf-env scripts/site_sync.sh backup"
+description = "Back up gitignored site files + encrypted state to Drive (encrypted)"
+run = "scripts/site_sync.sh backup"
 
 [tasks."site:restore"]
 description = "Restore missing site files + state from Drive (never overwrites local files)"
-run = "./bin/tf-env scripts/site_sync.sh restore"
+run = "scripts/site_sync.sh restore"
 
 [tasks."provider:switch"]
 description = "One time: move the state from filipowm/unifi to ubiquiti-community/unifi (forgets, then re-imports; shows the plan, never applies)"
