@@ -30,6 +30,9 @@ RCLONE_STATS_ONE_LINE = "true"
 RCLONE_STATS_LOG_LEVEL = "NOTICE"
 # Upper limit for one Drive upload/download in the backup scripts.
 UNIFI_BACKUP_TIMEOUT = "300"
+# Local snapshots to keep (they hold Wi-Fi passwords in plain text). Older ones
+# are deleted once they're on Drive; 0 keeps everything.
+UNIFI_SNAPSHOT_KEEP = "5"
 
 # ---------- offline checks (no controller, no secrets) ----------
 

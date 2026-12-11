@@ -13,8 +13,8 @@ crash.log
 .env.*
 discovery/
 __pycache__/
-# Generated from an offline mirror here (linux only); run `tofu init` on your machine and commit the real one.
-.terraform.lock.hcl
+# .terraform.lock.hcl is committed: it pins the provider's checksums, so CI and
+# every machine refuse a provider download that doesn't match.
 
 # Pre-apply controller snapshots (contain Wi-Fi passwords)
 snapshots/

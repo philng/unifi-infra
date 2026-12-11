@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import snapshot as sn  # noqa: E402
@@ -15,6 +16,39 @@ PLAN = {"resource_changes": [
     {"address": "data.unifi_network.x", "change": {"actions": ["read"]}},
     {"address": "unifi_network.this[\"guest\"]", "change": {"actions": ["no-op"]}},
 ]}
+
+
+class Prune(unittest.TestCase):
+    NAMES = [f"2026120{d}T100000Z-apply" for d in range(1, 9)]
+
+    def test_keeps_newest_and_unuploaded(self):
+        uploaded = {f"{n}.tar.gz" for n in self.NAMES if n != "20261201T100000Z-apply"}
+        delete, stay = sn.prune_plan(self.NAMES + ["notes", "site"], uploaded, keep=5)
+        self.assertEqual(sorted(delete), ["20261202T100000Z-apply", "20261203T100000Z-apply"])
+        self.assertEqual(stay, ["20261201T100000Z-apply"])
+
+    def test_keep_zero_or_few(self):
+        self.assertEqual(sn.prune_plan(self.NAMES, set(), keep=0), ([], []))
+        self.assertEqual(sn.prune_plan(self.NAMES[:3], {f"{n}.tar.gz" for n in self.NAMES}, keep=5), ([], []))
+
+    def test_prune_deletes_only_uploaded(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in self.NAMES:
+                os.makedirs(os.path.join(d, n))
+            listing = "\n".join(f"{n}.tar.gz" for n in self.NAMES[1:]) + "\n"
+            run = lambda *a, **k: type("R", (), {"returncode": 0, "stdout": listing})()  # noqa: E731
+            with mock.patch.object(sn, "remote_ready", return_value=True), \
+                    mock.patch.object(sn.subprocess, "run", side_effect=run):
+                sn.prune(d, 5)
+            self.assertEqual(sorted(os.listdir(d)), [self.NAMES[0]] + self.NAMES[3:])
+
+    def test_prune_without_remote_keeps_all(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in self.NAMES:
+                os.makedirs(os.path.join(d, n))
+            with mock.patch.object(sn, "remote_ready", return_value=False):
+                sn.prune(d, 2)
+            self.assertEqual(len(os.listdir(d)), 8)
 
 
 class Naming(unittest.TestCase):

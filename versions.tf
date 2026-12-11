@@ -8,7 +8,8 @@ terraform {
       # Zone-Based Firewall (unifi_firewall_zone, unifi_firewall_policy) and
       # a working IPS setting (unifi_setting.ips). It is still 0.x, where a
       # minor release can change the schema, so the version is pinned exactly.
-      # Read the changelog before bumping it.
+      # Read the changelog before bumping it, then commit the updated
+      # .terraform.lock.hcl (README: Provider checksums).
       source  = "ubiquiti-community/unifi"
       version = "0.70.1"
     }

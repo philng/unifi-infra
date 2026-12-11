@@ -36,7 +36,9 @@ already done, so it's safe to rerun at any time:
 4. Offers to copy the recovery keys into your personal Bitwarden vault
    (see [Recovery keys](#recovery-keys)) until they're copied.
 5. `tofu init`, and checks the encrypted Drive backup remote
-   (`mise run backup:check`; skipped for 7 days after it passes).
+   (`mise run backup:check`; skipped for 7 days after it passes). If
+   `tofu init` wrote a new or changed `.terraform.lock.hcl`, it tells you to
+   commit it (see [Provider checksums](#provider-checksums)).
 6. Restores the site files from Drive if this machine has none, reruns
    discovery (read-only), refreshes the read-only import config, and shows the
    plan.
@@ -149,6 +151,14 @@ Zone policies, all named `tofu: …`:
    Skipped when both are in the same zone (both on IoT, as now), because
    traffic inside a zone is already allowed.
 9. IoT, Cameras, Guest → AdGuard Home on Homelab, DNS (TCP/UDP 53) only
+10. IoT, Cameras, Homelab → the gateway itself (each network's .1, where the
+    console's web UI, SSH and API also answer): only DNS (TCP/UDP 53), DHCP
+    (UDP 67), NTP (UDP 123) and mDNS (UDP 5353, for the mDNS reflector).
+    Ping, IPv6 neighbour discovery and multicast are left alone. Trusted and
+    Mgmt keep full access, and UniFi already limits Guest. If something on
+    those networks has to manage the console (Home Assistant's UniFi
+    integration, for example), set `gateway_lockdown = false` in
+    `site.auto.tfvars`.
 
 "Block new connections" is two policies per zone pair: `tofu: <a>-to-<b>-replies`
 allows return traffic only, and `tofu: <a>-to-<b>` after it blocks the rest. So
@@ -654,6 +664,23 @@ The repo is written so it could be made public without exposing your network:
 
 Put per-device settings in `site.auto.tfvars`, not `terraform.tfvars`.
 
+### Provider checksums
+
+`.terraform.lock.hcl` is committed. It holds the UniFi provider's checksums
+for every platform, from the provider's signed release, so your machine and CI
+refuse a provider download that doesn't match. `tofu init` (run by
+`bootstrap.sh`) writes it. Commit it the first time, and again whenever you
+change the provider version in `versions.tf`:
+
+```sh
+git add .terraform.lock.hcl && git commit -m "Update provider checksums"
+```
+
+If `bootstrap.sh` says the file changed and you didn't change the provider,
+look at `git diff .terraform.lock.hcl` first. New `h1:` lines only mean
+`tofu init` added this machine's own checksum, which is fine to commit. A
+changed or removed line is not: don't commit it until you know why.
+
 ## Snapshots and restore
 
 `mise run apply` always runs `scripts/snapshot.py` first. If the snapshot
@@ -679,6 +706,13 @@ Each snapshot holds:
 * JSON dumps of networks, WLANs, firewall zones and policies, port profiles,
   device port overrides, DHCP reservations and site settings. These are handy
   for diffing before and after (`diff -r snapshots/A snapshots/B`).
+
+Snapshots hold Wi-Fi passwords in plain text, so only the newest 5 are kept on
+your machine. After each snapshot, older ones are deleted, but only once their
+encrypted copy is on Drive (see [Off-site backups](#off-site-backups-encrypted-google-drive)).
+One that isn't on Drive stays, and the snapshot says so. To keep a different
+number, change `UNIFI_SNAPSHOT_KEEP` in `mise.toml` (0 keeps everything). To
+get an older one back, use `mise run backup:restore`.
 
 **To restore:** in the UniFi app, go to *Settings → Control Plane → Backups*
 (on older versions, *Settings → System → Backups*). Choose *Restore*, then
@@ -838,10 +872,10 @@ skipped, and nothing reruns on merge), using the same pinned tools through
   policies and their order, SSIDs, IPS), Home Assistant on Homelab with the Caséta
   bridge on IoT (allow-before-block ordering), fixed IPs from discovered MACs,
   subnets following `lan_prefix`, fixed addresses and names (including
-  clashes and out-of-range hosts), and AdGuard DNS with and without the
-  gateway fallback.
+  clashes and out-of-range hosts), AdGuard DNS with and without the
+  gateway fallback, and the gateway lockdown.
 * Python unit tests (`tests/test_*.py`) for the scripts: device suggestions,
-  switch-port and Proxmox moves, snapshots, the PPSK keys, the Drive sign-in,
+  switch-port and Proxmox moves, snapshots and their pruning, the PPSK keys, the Drive sign-in,
   the recovery-key note and the generated-config hardening.
 
 Run the same checks locally with `mise run check`.

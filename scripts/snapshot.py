@@ -27,6 +27,11 @@ file, not per byte. If that remote isn't configured, or the upload fails, it
 warns and carries on: the local snapshot already exists, so a Drive hiccup
 shouldn't block a network change. Pass --no-upload to skip it.
 
+Old local snapshots hold Wi-Fi passwords in plain text, so after each snapshot
+only the newest $UNIFI_SNAPSHOT_KEEP (default 5) are kept on this machine. An
+older one is deleted only once its archive is on the encrypted remote; one
+that isn't stays, and the script says so. 0 keeps everything.
+
 Only the backup request is a POST; it creates a backup file on the console and
 changes no configuration. If the .unf backup can't be made the script fails,
 so apply does not run, unless you pass --allow-no-unf (the JSON is still saved).
@@ -110,13 +115,27 @@ def note_text(stamp, note, changes, applying=False):
     return "\n".join(lines) + "\n"
 
 
+SNAPSHOT_DIR = re.compile(r"^\d{8}T\d{6}Z-")
+
+
+def remote_name():
+    return os.environ.get("UNIFI_BACKUP_REMOTE", "unifibackup").rstrip(":")
+
+
+def remote_ready(remote):
+    """True if rclone is installed and the remote is configured."""
+    if not shutil.which("rclone"):
+        return False
+    remotes = subprocess.run(["rclone", "listremotes"], capture_output=True, text=True).stdout.split()
+    return f"{remote}:" in remotes
+
+
 def upload(folder, name):
-    remote = os.environ.get("UNIFI_BACKUP_REMOTE", "unifibackup").rstrip(":")
+    remote = remote_name()
     if not shutil.which("rclone"):
         print("warning: rclone not installed (mise install); snapshot NOT uploaded", file=sys.stderr)
         return
-    remotes = subprocess.run(["rclone", "listremotes"], capture_output=True, text=True).stdout.split()
-    if f"{remote}:" not in remotes:
+    if not remote_ready(remote):
         print(f"warning: rclone remote '{remote}:' not configured (see README, Off-site backups); "
               "snapshot NOT uploaded", file=sys.stderr)
         return
@@ -138,6 +157,46 @@ def upload(folder, name):
         print(f"warning: upload to {dest} failed (rclone exit {r.returncode}); local copy kept", file=sys.stderr)
 
 
+def prune_plan(local, uploaded, keep):
+    """(delete, kept_not_uploaded): local snapshot folders past the newest `keep`
+    whose archive is on the remote, and those that stay because it isn't."""
+    if keep <= 0:
+        return [], []
+    old = sorted((n for n in local if SNAPSHOT_DIR.match(n)), reverse=True)[keep:]
+    return ([n for n in old if f"{n}.tar.gz" in uploaded],
+            [n for n in old if f"{n}.tar.gz" not in uploaded])
+
+
+def prune(out_dir, keep):
+    """Delete old local snapshots that are safely on the encrypted remote."""
+    if keep <= 0 or not os.path.isdir(out_dir):
+        return
+    local = [n for n in os.listdir(out_dir) if os.path.isdir(os.path.join(out_dir, n))]
+    if len([n for n in local if SNAPSHOT_DIR.match(n)]) <= keep:
+        return
+    remote = remote_name()
+    if not remote_ready(remote):
+        print(f"note: old local snapshots kept: remote '{remote}:' isn't set up to check they're backed up",
+              file=sys.stderr)
+        return
+    try:
+        r = subprocess.run(["rclone", "lsf", f"{remote}:", "--files-only", "--max-depth", "1"],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+    except subprocess.TimeoutExpired:
+        r = None
+    if r is None or r.returncode != 0:
+        print("note: old local snapshots kept: couldn't list the remote", file=sys.stderr)
+        return
+    delete, stay = prune_plan(local, set(r.stdout.split()), keep)
+    for n in delete:
+        shutil.rmtree(os.path.join(out_dir, n))
+    if delete:
+        print(f"  removed {len(delete)} old local snapshot(s), kept the newest {keep} (all are on {remote}:)")
+    if stay:
+        print(f"note: {len(stay)} old local snapshot(s) kept because they aren't on {remote}: yet: "
+              + ", ".join(stay), file=sys.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--allow-no-unf", action="store_true", help="continue if the .unf backup fails")
@@ -145,6 +204,8 @@ def main():
     ap.add_argument("--out-dir", default=os.path.join(ROOT, "snapshots"))
     ap.add_argument("--note", default="", help="what this snapshot is for; becomes part of its name")
     ap.add_argument("--plan", help="saved plan to describe (apply passes tfplan)")
+    ap.add_argument("--keep", type=int, default=int(os.environ.get("UNIFI_SNAPSHOT_KEEP", "5")),
+                    help="local snapshots to keep; older ones on the remote are deleted (0 keeps all)")
     a = ap.parse_args()
 
     c = Client()
@@ -191,6 +252,7 @@ def main():
     print(f"\nSnapshot: {out}")
     if not a.no_upload:
         upload(out, name)
+    prune(os.path.abspath(a.out_dir), a.keep)
     if not unf_ok:
         msg = ("No .unf backup. Download one in the UniFi app (Settings > Control Plane > Backups > "
                "Download) into that folder, then rerun with --allow-no-unf.")
