@@ -66,6 +66,7 @@ variable "builtin_zone_names" {
     internal = "Internal"
     external = "External"
     hotspot  = "Hotspot"
+    gateway  = "Gateway"
   }
 }
 
@@ -93,6 +94,17 @@ variable "homelab" {
   default = {
     vlan_id = 50
   }
+}
+
+variable "gateway_lockdown" {
+  description = <<-EOT
+    Block IoT, Cameras and Homelab from the gateway itself (the console's web
+    UI, SSH and API on each network's .1), except DNS, DHCP, NTP and mDNS.
+    Set false if something on those networks must manage the console, like
+    Home Assistant's UniFi integration.
+  EOT
+  type        = bool
+  default     = true
 }
 
 variable "homelab_mdns" {

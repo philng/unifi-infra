@@ -24,6 +24,8 @@
 #   7. Homelab cannot initiate to home zones; Trusted and Mgmt can reach Homelab
 #   8. HAOS -> Lutron Caseta bridge: allow (only when they are in different zones)
 #   9. IoT, Cameras, Guest -> AdGuard on Homelab, DNS (53) only (when AdGuard is set)
+#  10. IoT, Cameras, Homelab -> the gateway itself: only DNS, DHCP, NTP and mDNS
+#      (var.gateway_lockdown). Guest's Hotspot zone is already limited by UniFi.
 # ---------------------------------------------------------------------------
 locals {
   home_zones = ["internal", "trusted", "iot", "cameras", "homelab"]
@@ -107,7 +109,23 @@ locals {
     }
   }
 
-  policies = merge(local.base_policies, local.reply_policies, local.lutron_policies, local.adguard_policies)
+  # 10. The gateway (Gateway zone) answers on every network's .1, including the
+  #     console's web UI, SSH and API. From the untrusted zones only the
+  #     services devices need stay open: one block for TCP except DNS, one for
+  #     UDP except DNS, DHCP, NTP and mDNS (the mDNS reflector). ICMP, ICMPv6
+  #     (IPv6 neighbour discovery) and IGMP are left alone so ping, IPv6 and
+  #     multicast keep working. Trusted and Mgmt keep full access.
+  gateway_open_ports = { tcp = "53", udp = "53,67,123,5353" }
+  gateway_policies = !var.gateway_lockdown ? {} : merge([
+    for src in ["iot", "cameras", "homelab"] : {
+      for proto, ports in local.gateway_open_ports : "${src}-to-gateway-${proto}" => {
+        action       = "BLOCK", src = src, dst = "gateway", protocol = proto
+        except_ports = ports
+      }
+    }
+  ]...)
+
+  policies = merge(local.base_policies, local.reply_policies, local.lutron_policies, local.adguard_policies, local.gateway_policies)
 
   # Order inside each zone pair: allows run before blocks (checked by verify).
   policy_pairs = {
@@ -172,10 +190,13 @@ resource "unifi_firewall_policy" "block" {
     matching_target = "ANY"
   }
 
+  # except_ports blocks every port but these ("Match Opposite" in the app).
   destination = {
-    zone_id            = local.zone_ids[each.value.dst]
-    matching_target    = "ANY"
-    port_matching_type = "ANY"
+    zone_id              = local.zone_ids[each.value.dst]
+    matching_target      = "ANY"
+    port_matching_type   = try(each.value.except_ports, null) == null ? "ANY" : "SPECIFIC"
+    port                 = try(each.value.except_ports, null)
+    match_opposite_ports = try(each.value.except_ports, null) != null
   }
 
   # Created after every allow, so a new zone pair's allows come first.
@@ -184,7 +205,11 @@ resource "unifi_firewall_policy" "block" {
   lifecycle {
     precondition {
       condition     = alltrue([for a in ["src_ips", "dst_ips", "dst_port"] : try(each.value[a], null) == null])
-      error_message = "Block policies match whole zones: ${each.key} sets addresses or a port."
+      error_message = "Block policies match whole zones: ${each.key} sets addresses or a port (use except_ports)."
+    }
+    precondition {
+      condition     = try(each.value.except_ports, null) == null || contains(["tcp", "udp"], try(each.value.protocol, "all"))
+      error_message = "${each.key}: except_ports needs protocol tcp or udp."
     }
   }
 }

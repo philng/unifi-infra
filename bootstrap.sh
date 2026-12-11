@@ -34,6 +34,12 @@ mise run secrets:setup
 
 step "OpenTofu init"
 bin/tf init -input=false >/dev/null && echo "initialised"
+# The lock file pins the provider's checksums for every platform, CI included.
+if ! git ls-files --error-unmatch .terraform.lock.hcl >/dev/null 2>&1; then
+  echo "New .terraform.lock.hcl (provider checksums): commit it (README: Provider checksums)."
+elif ! git diff --quiet -- .terraform.lock.hcl; then
+  echo ".terraform.lock.hcl changed: commit it if you meant to change the provider (README: Provider checksums)."
+fi
 
 step "Encrypted Drive backup remote"
 # Same as `mise run backup:check`: creates the folder on first run and prints

@@ -79,6 +79,45 @@ run "plan_network_plan" {
   }
 }
 
+run "gateway_locked_down_for_untrusted_zones" {
+  command = plan
+  assert {
+    condition = alltrue([for src in ["iot", "cameras", "homelab"] :
+      unifi_firewall_policy.block["${src}-to-gateway-tcp"].protocol == "tcp" &&
+      unifi_firewall_policy.block["${src}-to-gateway-tcp"].destination.port == "53" &&
+      unifi_firewall_policy.block["${src}-to-gateway-tcp"].destination.match_opposite_ports &&
+      unifi_firewall_policy.block["${src}-to-gateway-udp"].protocol == "udp" &&
+      unifi_firewall_policy.block["${src}-to-gateway-udp"].destination.port == "53,67,123,5353" &&
+      unifi_firewall_policy.block["${src}-to-gateway-udp"].destination.port_matching_type == "SPECIFIC" &&
+      unifi_firewall_policy.block["${src}-to-gateway-udp"].destination.match_opposite_ports
+    ])
+    error_message = "IoT, Cameras and Homelab reach the gateway on DNS (TCP/UDP), DHCP, NTP and mDNS only"
+  }
+  assert {
+    condition     = length([for k, _ in local.policies : k if startswith(k, "trusted-to-gateway") || startswith(k, "hotspot-to-gateway") || startswith(k, "internal-to-gateway")]) == 0
+    error_message = "Trusted, Mgmt and Guest keep the gateway as the controller has it"
+  }
+  assert {
+    condition     = !unifi_firewall_policy.block["homelab-to-trusted"].destination.match_opposite_ports && unifi_firewall_policy.block["homelab-to-trusted"].destination.port_matching_type == "ANY"
+    error_message = "Whole-zone blocks still match every port"
+  }
+  assert {
+    condition     = contains(output.expected.policies, "tofu: iot-to-gateway-tcp")
+    error_message = "verify must check the gateway policies"
+  }
+}
+
+run "gateway_lockdown_off" {
+  command = plan
+  variables {
+    gateway_lockdown = false
+  }
+  assert {
+    condition     = length([for k, _ in local.policies : k if strcontains(k, "-to-gateway-")]) == 0
+    error_message = "gateway_lockdown = false adds no gateway policies"
+  }
+}
+
 run "plan_haos_in_homelab_lutron_in_iot" {
   command = plan
 
