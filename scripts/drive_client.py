@@ -10,6 +10,13 @@ in to Drive again with that client (`rclone authorize` opens a browser) and
 replaces RCLONE_CONFIG_GDRIVE_TOKEN, because a sign-in only works with the
 client that made it. Rerun it any time to change the client.
 
+    mise run secrets:drive-signin
+
+Signs in to Drive again when the saved sign-in has expired or was revoked
+(rclone: "invalid_grant"), with whichever client the backups already use
+(your own if its ID and secret are in Bitwarden, else rclone's built-in one),
+and replaces only RCLONE_CONFIG_GDRIVE_TOKEN.
+
 Values are never printed. Like secrets:setup, they are passed to `bws` as
 arguments. See README, Off-site backups, "If Drive is slow".
 """
@@ -42,6 +49,13 @@ def looks_like_client_id(v):
     return v.endswith(".apps.googleusercontent.com")
 
 
+def clear_check():
+    try:
+        os.remove(CHECK_MARKER)  # the old Drive check no longer applies
+    except OSError:
+        pass
+
+
 def put(existing, project, key, value):
     """Create the secret, or replace its value if it exists. Returns 'created'/'updated'."""
     s = existing.get(key)
@@ -52,6 +66,17 @@ def put(existing, project, key, value):
     return "created"
 
 
+def signin(existing, project):
+    """Replace only the Drive token, signing in with the client already in use."""
+    cid = (existing.get(PREFIX + "CLIENT_ID") or {}).get("value")
+    secret = (existing.get(PREFIX + "CLIENT_SECRET") or {}).get("value")
+    if bool(cid) != bool(secret):
+        sys.exit("Only one of the client ID and secret is in Bitwarden: run `mise run secrets:drive-client`.")
+    print(f"Signing in with {'your own Google app' if cid else 'rclone' + chr(39) + 's built-in app'}.")
+    token = drive_token(cid, secret, rerun="mise run secrets:drive-signin")
+    return f"{PREFIX}TOKEN {put(existing, project, PREFIX + 'TOKEN', token)}"
+
+
 def main():
     project = os.environ.get("BWS_PROJECT_ID")
     if not os.environ.get("BWS_ACCESS_TOKEN") or not project:
@@ -60,7 +85,14 @@ def main():
         if not shutil.which(tool):
             sys.exit(f"{tool} not found: run `mise install`.")
     if not sys.stdin.isatty():
-        sys.exit("Run this in a terminal: it asks for the client ID and secret and opens a browser.")
+        sys.exit("Run this in a terminal: it opens a browser to sign in.")
+
+    if sys.argv[1:] == ["--signin"]:
+        existing = {s["key"]: s for s in json.loads(bws("secret", "list", project, "--output", "json"))}
+        result = signin(existing, project)
+        clear_check()
+        print("\n" + result + "\n\nNext: run `mise run backup:check`.")
+        return
 
     print("Paste the values from Google Cloud console → Google Auth Platform → Clients (Desktop app).")
     client_id = prompt("Client ID: ")
@@ -74,10 +106,7 @@ def main():
     existing = {s["key"]: s for s in json.loads(bws("secret", "list", project, "--output", "json"))}
     results = [f"{PREFIX}{k} {put(existing, project, PREFIX + k, v)}"
                for k, v in (("CLIENT_ID", client_id), ("CLIENT_SECRET", client_secret), ("TOKEN", token))]
-    try:
-        os.remove(CHECK_MARKER)  # the old Drive check no longer applies
-    except OSError:
-        pass
+    clear_check()
     print("\n" + "\n".join(results))
     print("\nNext: run `mise run backup:check`.")
 

@@ -28,7 +28,7 @@ done
 # Three rclone calls in all: Drive is slow per call (each one also refreshes
 # the sign-in token), so each step proves as much as it can.
 echo "Drive sign-in and backup folder..."
-run mkdir "$remote:" || fail "Google Drive rejected the sign-in or the folder. If it's the sign-in: delete RCLONE_CONFIG_GDRIVE_TOKEN in Bitwarden, then rerun ./bootstrap.sh to sign in again"
+run mkdir "$remote:" || fail "Google Drive rejected the sign-in or the folder. If it's the sign-in (invalid_grant): mise run secrets:drive-signin"
 echo "  ok"
 echo "Encrypted write and read back..."
 # A fixed name, overwritten each time, so there's nothing to delete.

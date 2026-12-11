@@ -26,6 +26,30 @@ class Put(unittest.TestCase):
         self.assertIn("--note", args)
 
 
+class Signin(unittest.TestCase):
+    def test_uses_own_client_and_replaces_only_token(self):
+        existing = {"RCLONE_CONFIG_GDRIVE_CLIENT_ID": {"id": "1", "value": "x.apps.googleusercontent.com"},
+                    "RCLONE_CONFIG_GDRIVE_CLIENT_SECRET": {"id": "2", "value": "s"},
+                    "RCLONE_CONFIG_GDRIVE_TOKEN": {"id": "3", "value": "old"}}
+        with mock.patch.object(drive_client, "drive_token", return_value="{}") as tok, \
+                mock.patch.object(drive_client, "bws") as bws:
+            got = drive_client.signin(existing, "proj")
+        tok.assert_called_once_with("x.apps.googleusercontent.com", "s", rerun="mise run secrets:drive-signin")
+        bws.assert_called_once_with("secret", "edit", "3", "--value", "{}", "--output", "none")
+        self.assertEqual(got, "RCLONE_CONFIG_GDRIVE_TOKEN updated")
+
+    def test_builtin_client(self):
+        with mock.patch.object(drive_client, "drive_token", return_value="{}") as tok, \
+                mock.patch.object(drive_client, "bws"):
+            drive_client.signin({"RCLONE_CONFIG_GDRIVE_TOKEN": {"id": "3"}}, "proj")
+        tok.assert_called_once_with(None, None, rerun="mise run secrets:drive-signin")
+
+    def test_half_a_client_stops(self):
+        with mock.patch.object(drive_client, "drive_token") as tok, self.assertRaises(SystemExit):
+            drive_client.signin({"RCLONE_CONFIG_GDRIVE_CLIENT_ID": {"id": "1", "value": "x"}}, "proj")
+        tok.assert_not_called()
+
+
 class ClientId(unittest.TestCase):
     def test_shape(self):
         self.assertTrue(drive_client.looks_like_client_id("123-abc.apps.googleusercontent.com"))

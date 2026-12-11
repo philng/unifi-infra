@@ -93,6 +93,10 @@ run = "./bin/bws-creds python3 scripts/secrets_setup.py"
 description = "Use your own Google OAuth client for Drive backups: save its ID/secret in Bitwarden and sign in again"
 run = "./bin/bws-creds python3 scripts/drive_client.py"
 
+[tasks."secrets:drive-signin"]
+description = "Sign in to Google Drive again when the backup sign-in has expired (invalid_grant); replaces only the token"
+run = "./bin/bws-creds python3 scripts/drive_client.py --signin"
+
 [tasks."secrets:rotate-wifi"]
 description = "Replace the generated Wi-Fi passwords (IoT, Guest, Cameras key) with new random words in Bitwarden"
 run = "./bin/bws-creds python3 scripts/secrets_setup.py --rotate-wifi"

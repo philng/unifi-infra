@@ -795,6 +795,21 @@ Ctrl-C there, your network and local state are fine: rerun just that step
 with `mise run site:backup` (and `mise run backup:check` if it keeps
 failing).
 
+**If the Drive sign-in expires:** a backup fails with `invalid_grant` (rclone
+may suggest `rclone config reconnect`, which doesn't apply here: the remote
+lives in Bitwarden, not in an rclone config file). Sign in again:
+
+```sh
+mise run secrets:drive-signin
+```
+
+It opens a browser, signs in with the app the backups already use (your own
+if you set one up below, otherwise rclone's built-in one), and replaces only
+`RCLONE_CONFIG_GDRIVE_TOKEN` in Bitwarden. Then retry what failed, for
+example `mise run site:backup`, and check with `mise run backup:check`. If
+it expires again about a week later, your own Google app is still in
+*Testing*: publish it (step 3 below).
+
 **If Drive is slow:** each rclone call takes a few seconds on its own, mostly
 because every call refreshes the sign-in and Google throttles rclone's
 shared, built-in app. For the biggest speed-up, use your own Google app
