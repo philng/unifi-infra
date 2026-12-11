@@ -27,7 +27,10 @@ git pull && ./bootstrap.sh
 `bootstrap.sh` is the single entry point. Every step skips itself when it's
 already done, so it's safe to rerun at any time:
 
-1. Installs mise if it's missing, then the pinned tools (`mise install`).
+1. Installs mise if it's missing, then the pinned tools (`mise install`), and
+   the shared tools [bws-kit](https://github.com/philng/bws-kit) and
+   [drive-backup](https://github.com/philng/drive-backup) at pinned versions
+   and checksums (`scripts/tools.sh`, into `.tools/`).
 2. Asks once for the Bitwarden token and project ID, and saves them in the
    macOS Keychain, the Linux Secret Service, or failing those,
    `~/.config/unifi-infra/bws.env` (mode 600, outside the repo).
@@ -35,11 +38,12 @@ already done, so it's safe to rerun at any time:
    Secrets that already exist are kept.
 4. Offers to copy the recovery keys into your personal Bitwarden vault
    (see [Recovery keys](#recovery-keys)) until they're copied.
-5. `tofu init`, and checks the encrypted Drive backup remote
-   (`mise run backup:check`; skipped for 7 days after it passes). If
-   `tofu init` wrote a new or changed `.terraform.lock.hcl`, it tells you to
-   commit it (see [Provider checksums](#provider-checksums)).
-6. Restores the site files from Drive if this machine has none, reruns
+5. `tofu init`. If it wrote a new or changed `.terraform.lock.hcl`, it tells
+   you to commit it (see [Provider checksums](#provider-checksums)).
+6. Sets up the encrypted Drive backup (`mise run backup:setup`), then checks
+   it (`mise run backup:check`; skipped for 7 days after it passes). See
+   [Off-site backups](#off-site-backups-encrypted-google-drive).
+7. Restores the site files from Drive if this machine has none, reruns
    discovery (read-only), refreshes the read-only import config, and shows the
    plan.
 
@@ -582,8 +586,9 @@ from the CLI, and UniFi credentials come from the console.
    then create an access token for that account.
 3. **Everything else is scripted** by `./bootstrap.sh` (see
    [Quick start](#quick-start)). All tooling is pinned in `mise.toml`
-   (OpenTofu, the `bws` and `bw` Bitwarden CLIs, rclone, tflint, Python), and
-   bootstrap installs [mise](https://mise.jdx.dev) if you don't have it.
+   (OpenTofu, the `bws` and `bw` Bitwarden CLIs, rclone, tflint, Python),
+   bws-kit and drive-backup are pinned in `scripts/tools.sh`, and bootstrap
+   installs [mise](https://mise.jdx.dev) if you don't have it.
 
 On a first run the plan creates the networks, zones, policies, SSIDs and
 reservations that don't exist yet, and adopts the ones that do. Apply it, run
@@ -637,24 +642,24 @@ it would do).
 | `TF_VAR_wifi_passphrase_trusted` | asks for the **current** `<SSID>` password so devices stay connected, or press Enter to generate one |
 | `TF_VAR_state_passphrase` | generated (encrypts state, **don't lose it**) |
 | `TF_VAR_wifi_passphrase_iot`, `TF_VAR_wifi_passphrase_guest`, `WIFI_PPSK_CAMERAS` | generated: 4 random words from the [EFF word list](https://www.eff.org/dice), e.g. `word-word-word-word` (about 52 bits) |
-| `UNIFI_BACKUP_PASSWORD`, `UNIFI_BACKUP_SALT` | generated (Drive backup encryption, **don't lose them**) |
-| `RCLONE_CONFIG_GDRIVE_*` | `rclone authorize drive` opens a browser for the Google sign-in (scope `drive.file`, which only covers files rclone creates). The token is stored here, so no `rclone.conf` is needed on any machine |
-| `RCLONE_CONFIG_UNIFIBACKUP_*` | crypt remote, with the password and salt run through `rclone obscure` as rclone requires. Its Drive folder isn't a secret: it's `UNIFI_BACKUP_DRIVE_PATH` in `mise.toml` (default `Backups/unifi-infra`) |
 | `PROXMOX_*` | `mise run secrets:proxmox` (see [Proxmox](#proxmox)) |
 | `ADGUARD_URL`, `ADGUARD_USERNAME`, `ADGUARD_PASSWORD` | `mise run secrets:adguard` copies them from your personal vault (see [AdGuard Home](#adguard-home-dns)) |
 
+The Drive backup's keys and Google sign-in are not in this project: they're
+in drive-backup's own project (see
+[Off-site backups](#off-site-backups-encrypted-google-drive)).
+
 ### Recovery keys
 
-`TF_VAR_state_passphrase`, `UNIFI_BACKUP_PASSWORD` and `UNIFI_BACKUP_SALT` are
-the only way to read the encrypted state and the Drive backups, so keep a
-second copy in your **personal** Bitwarden vault:
+`TF_VAR_state_passphrase` is the only way to read the encrypted state, so
+keep a second copy in your **personal** Bitwarden vault:
 
 ```sh
 mise run secrets:escrow
 ```
 
-It reads the three keys from Secrets Manager and writes them, as hidden
-fields, to one secure note called `unifi-infra recovery keys`, using the pinned
+It reads the key from Secrets Manager and writes it, as a hidden
+field, to one secure note called `unifi-infra recovery keys`, using the pinned
 Bitwarden CLI (`bw`). If `bw` isn't logged in or is locked, it asks for your
 email, master password and 2FA in the terminal. The master password and
 session key are never saved, and the values are never printed. Rerunning it
@@ -750,68 +755,111 @@ mise run plan
 
 ### Off-site backups (encrypted, Google Drive)
 
-Each snapshot is also uploaded to Google Drive through an rclone **crypt**
-remote. Contents are encrypted on your machine before upload, so Drive only
-ever stores ciphertext. File names stay readable (each snapshot's timestamp
-and description, with `.bin` added), so you can tell them apart in Drive. Don't
-put secrets in a note. The crypt keys live in Bitwarden. If the remote
-isn't set up, or Drive is unreachable, the upload prints a warning and the
-apply still runs, because the local snapshot already exists.
+Each snapshot is also uploaded to Google Drive with
+[drive-backup](https://github.com/philng/drive-backup), a small shared tool
+around rclone. Contents are encrypted on your machine before upload (rclone
+crypt), so Drive only ever stores ciphertext. File names stay readable (each
+snapshot's timestamp and description, with `.bin` added), so you can tell them
+apart in Drive. Don't put secrets in a note. If Drive isn't set up or is
+unreachable, the upload prints a warning and the apply still runs, because the
+local snapshot already exists.
 
-**Where:** the Drive folder `Backups/unifi-infra`, which holds one encrypted
-archive per snapshot (`<timestamp>-<description>.tar.gz`) plus `site/` for the
-site files and state (`site/<timestamp>.tar.gz` and `site/latest.tar.gz`).
-Each backup is a single file because Drive is slow per file, not per byte. To
-use another folder, change `UNIFI_BACKUP_DRIVE_PATH` in `mise.toml`, then move
-what's already there (on Drive's side, nothing is downloaded or decrypted):
+**Where:** the Drive folder `Backups/unifi-infra` (`DRIVE_BACKUP_FOLDER` in
+`mise.toml`), which holds one encrypted archive per snapshot
+(`<timestamp>-<description>.tar.gz`) plus `site/` for the site files and
+state (`site/<timestamp>.tar.gz` and `site/latest.tar.gz`). Each backup is a
+single file because Drive is slow per file, not per byte. To use another
+folder, change `DRIVE_BACKUP_FOLDER`, then move what's already there (on
+Drive's side, nothing is downloaded or decrypted):
 
 ```sh
 mise run backup:move -- Backups/unifi-infra
 ```
 
-The Google sign-in only covers files rclone created (scope `drive.file`).
-So if you already have your own `Backups` folder, rclone can't see it, and
-Drive shows a second `Backups` folder next to it. That's harmless. Choose
-another `UNIFI_BACKUP_DRIVE_PATH` if it bothers you.
+The Google sign-in only covers files drive-backup created (scope
+`drive.file`). So if you already have your own `Backups` folder, it can't see
+it, and Drive shows a second `Backups` folder next to it. That's harmless.
 
-**Setup:** `mise run secrets:setup` does all of it, including the Google
-sign-in. To check it, or to find out why it doesn't work:
+**Keys and sign-in:** the encryption password and salt
+(`DRIVE_BACKUP_PASSWORD`, `DRIVE_BACKUP_SALT`) and the Google sign-in
+(`RCLONE_CONFIG_GDRIVE_TOKEN`, plus `RCLONE_CONFIG_GDRIVE_CLIENT_ID` and
+`_CLIENT_SECRET` if you use your own Google app) live in a separate Bitwarden
+Secrets Manager project, `drive-backup`, shared with your other machines that
+back up to Drive. This repo's machine account needs **read & write** access to
+it. drive-backup reads them with the same access token as the rest of this
+repo (bws-kit, `BWS_KIT_SERVICE` in `mise.toml`).
+
+**Setup:** `./bootstrap.sh` runs it, or by hand:
+
+```sh
+mise run backup:setup
+```
+
+It creates the `drive-backup` project if this machine account can (otherwise
+create it in the Secrets Manager web app and give the machine account
+**read & write**), and only adds what's missing. The first time, it copies
+the sign-in and keys this repo used before (`UNIFI_BACKUP_PASSWORD`,
+`UNIFI_BACKUP_SALT` and `RCLONE_CONFIG_GDRIVE_*` from this repo's project),
+so the backups already on Drive stay readable. On a new setup it generates the
+keys and opens a browser for the Google sign-in. It then offers to copy the
+keys into your personal vault as a secure note (`drive-backup recovery keys`),
+because without them the backups can't be read. Once `mise run backup:check`
+passes, you can delete the old `UNIFI_BACKUP_*` and `RCLONE_CONFIG_*` secrets
+from this repo's project in the Secrets Manager web app. Nothing uses them
+any more.
+
+To check it, or to find out why it doesn't work:
 
 ```sh
 mise run backup:check
 ```
 
-It lists which rclone settings are in Bitwarden (names only), tests the
-Google sign-in while creating the backup folder on Drive if it's missing, then
-writes a small encrypted file (`.backup-check`, overwritten each time) and
-reads it back. On failure it prints rclone's own error and what to do.
+It lists which secrets are set (names only), tests the Google sign-in while
+creating the backup folder on Drive if it's missing, then writes a small
+encrypted file (`.backup-check`, overwritten each time) and reads it back. On
+failure it prints rclone's own error and what to do.
 
-**Nothing waits forever:** each upload or download in the backup scripts
-stops after 5 minutes (`UNIFI_BACKUP_TIMEOUT` in `mise.toml`), stalled
-connections give up after a minute, and long transfers print a progress line
-every 15 seconds. The site backup at the end of `mise run apply` runs after
-the apply has finished and the state is saved, so if it fails or you press
-Ctrl-C there, your network and local state are fine: rerun just that step
-with `mise run site:backup` (and `mise run backup:check` if it keeps
-failing).
+**If it says `invalid_grant`,** the Google sign-in has expired or been
+revoked. Sign in again (opens a browser), then check:
 
-**If Drive is slow:** each rclone call takes a few seconds on its own, mostly
-because every call refreshes the sign-in and Google throttles rclone's
-shared, built-in app. For the biggest speed-up, use your own Google app
-(optional, free):
+```sh
+mise run secrets:drive-signin
+```
+
+```sh
+mise run backup:check
+```
+
+A sign-in with your own Google app expires after 7 days while the app's
+*Publishing status* is *Testing*. Publish it (step 1.3 below) so it doesn't.
+
+**Nothing waits forever:** each upload or download stops after 5 minutes
+(`DRIVE_BACKUP_TIMEOUT` in `mise.toml`), stalled connections give up after a
+minute, and long transfers print a progress line every 15 seconds. The site
+backup at the end of `mise run apply` runs after the apply has finished and
+the state is saved, so if it fails or you press Ctrl-C there, your network and
+local state are fine: rerun just that step with `mise run site:backup` (and
+`mise run backup:check` if it keeps failing).
+
+**If Drive is slow:** each call takes a few seconds on its own, mostly because
+every call refreshes the sign-in and Google throttles rclone's shared,
+built-in app. For the biggest speed-up, use your own Google app (optional,
+free):
 
 1. In the [Google Cloud console](https://console.cloud.google.com/):
    1. **Create a project:** project picker at the top → *New project* → any
-      name (e.g. `homelab-rclone`) → *Create*, then select it.
+      name (e.g. `homelab-backup`) → *Create*, then select it.
    2. **Enable the Drive API:** *APIs & Services → Library* → search
       **Google Drive API** → *Enable*.
    3. **Set up the OAuth consent screen:** *APIs & Services → OAuth consent
       screen* (it opens *Google Auth Platform*) → *Get started*:
-      * *App information:* any app name (e.g. `homelab-rclone`) and your
+      * *App information:* any app name (e.g. `homelab-backup`) and your
         email as the support email → *Next*.
       * *Audience:* **External** → *Next*.
       * *Contact information:* your email → *Next*.
       * Agree to the policy → *Continue* → *Create*.
+      * *Branding:* if it asks for a privacy policy link, use
+        `https://github.com/philng/drive-backup/blob/main/PRIVACY.md`.
       * *Audience* page: under *Test users* → *Add users* → your Google
         address → *Save*. Then under *Publishing status* → *Publish app* →
         *Confirm*, so the sign-in doesn't expire after 7 days.
@@ -823,33 +871,19 @@ shared, built-in app. For the biggest speed-up, use your own Google app
       secret.
 2. Run `mise run secrets:drive-client`. It asks for the client ID and secret
    (the secret isn't shown), signs in to Drive again with your app (opens a
-   browser), and saves `RCLONE_CONFIG_GDRIVE_CLIENT_ID`,
-   `RCLONE_CONFIG_GDRIVE_CLIENT_SECRET` and a new `RCLONE_CONFIG_GDRIVE_TOKEN`
-   in Bitwarden (a sign-in only works with the app that made it). Nothing is
-   saved if you cancel the sign-in. Rerun it any time to change the client.
+   browser), and saves the client ID, secret and a new sign-in in the
+   `drive-backup` project (a sign-in only works with the app that made it).
+   Nothing is saved if you cancel the sign-in. Rerun it any time to change
+   the client.
 3. Run `mise run backup:check`.
 
-What to know when switching apps:
-
-* **Older backups become invisible to rclone.** The `drive.file` scope only
-  covers files made by the *same* app, so backups uploaded with rclone's
-  built-in app stay in your Drive but rclone can no longer list or restore
-  them. The first backup with your app creates a fresh `Backups/unifi-infra`
-  folder next to the old one. If you need something from the old one,
-  restore it before switching. Otherwise you can delete the old folder in
-  Drive once a new backup exists.
-* **Reusing the app across your homelab is fine.** One OAuth client can sign
-  in any number of rclone installs (VMs, containers): give each one the same
-  client ID and secret, and its own `rclone authorize drive` sign-in. They
-  share the project's Drive quota, which is far above home use. Because
-  `drive.file` access is per app, every install using it can see files the
-  others created, so give each its own folder and its own crypt password.
-  Keep the client ID and secret in Bitwarden; for this repo they must be in
-  this repo's Secrets Manager project (copy them in if you keep a shared
-  homelab project).
-
-To use a different rclone remote name, change `UNIFI_BACKUP_REMOTE` in
-`mise.toml` and the `RCLONE_CONFIG_<NAME>_*` keys to match.
+**Older backups become invisible when you switch apps.** The `drive.file`
+scope only covers files made by the *same* app, so backups uploaded with
+rclone's built-in app stay in your Drive, but drive-backup can no longer list
+or restore them. The first backup with your app creates a fresh
+`Backups/unifi-infra` folder next to the old one. If you need something from
+the old one, restore it before switching. Otherwise you can delete the old
+folder in Drive once a new backup exists.
 
 **To restore from Drive,** list what's there, then download one snapshot by
 its timestamp. It's decrypted into `snapshots/<timestamp>-<description>/` and
@@ -940,17 +974,15 @@ on Default.
 | `scripts/provider_switch.sh` | one-time move of the state to the new provider (`mise run provider:switch`) |
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/site_sync.sh` | backs up / restores gitignored site files and state to Drive |
-| `scripts/backup_check.sh` | diagnoses the Drive backup remote (`mise run backup:check`) |
+| `scripts/drive_setup.sh` | sets up and checks the Drive backup with drive-backup (`mise run backup:setup`, `backup:check`) |
+| `scripts/tools.sh` | installs the pinned bws-kit and drive-backup into `.tools/` (`mise run tools`) |
 | `scripts/backup_restore.sh` | downloads and decrypts one snapshot (`mise run backup:restore`) |
-| `scripts/backup_move.sh` | moves Drive backups after changing their folder (`mise run backup:move`) |
 | `scripts/secrets_setup.py` | creates missing Bitwarden secrets (`mise run secrets:setup`) |
 | `scripts/secrets_escrow.py` | copies the recovery keys to your personal vault (`mise run secrets:escrow`) |
-| `scripts/drive_client.py` | switches Drive backups to your own Google app (`mise run secrets:drive-client`) |
 | `scripts/unifi_api.py` | shared API client (API key or local admin login) |
 | `scripts/check_public_safe.py` | CI guard: nothing network-identifying or secret in git |
 | `bootstrap.sh` | one-command, resumable setup (see Quick start) |
 | `bin/tf`, `bin/tf-env` | run `tofu` or any command with Bitwarden secrets injected |
 | `bin/bws-creds` | loads the saved Bitwarden token and project ID (keychain or 600 file) |
-| `bin/backup-path-env` | points the crypt remote at `UNIFI_BACKUP_DRIVE_PATH` (used by `bin/tf-env`) |
 | `mise.toml` | pinned tools and tasks |
 | `.github/workflows/ci.yml`, `.tflint.hcl` | CI checks |

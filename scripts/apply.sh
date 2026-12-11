@@ -6,4 +6,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ./bin/tf-env python3 scripts/snapshot.py --plan tfplan --note "${*:-}"
 ./bin/tf apply tfplan
-./bin/tf-env scripts/site_sync.sh backup || echo 'WARNING: site backup to Drive failed; local files kept'
+scripts/site_sync.sh backup || echo 'WARNING: site backup to Drive failed; local files kept'

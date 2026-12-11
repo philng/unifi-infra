@@ -7,8 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 want="${1:?usage: mise run backup:restore -- <timestamp> (see mise run backup:list)}"
 want="${want%.tar.gz}"; want="${want%/}"
-remote="${UNIFI_BACKUP_REMOTE:-unifibackup}"
-all=$(rclone lsf --max-depth 1 "$remote:" --exclude site/ --exclude .backup-check) ||
+all=$(drive-backup ls --dirs </dev/null | grep -v '^site/$') ||
   { echo "FAIL: couldn't list the snapshots on Drive (error above; diagnose: mise run backup:check)" >&2; exit 1; }
 matches=$(printf '%s\n' "$all" | awk -v w="$want" 'index($0, w) == 1')
 count=$(printf '%s' "$matches" | grep -c . || true)
@@ -22,10 +21,10 @@ name="${matches%.tar.gz}"; name="${name%/}"
 mkdir -p snapshots
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 if [ "$matches" != "${matches%.tar.gz}" ]; then
-  rclone copyto "$remote:$matches" "$tmp/s.tar.gz"
+  drive-backup get "$matches" "$tmp/s.tar.gz" </dev/null
   tar -xzf "$tmp/s.tar.gz" -C snapshots
 else
-  rclone copy "$remote:$name" "snapshots/$name"
+  drive-backup rclone copy "backup:$name" "snapshots/$name" </dev/null
 fi
 echo "restored to snapshots/$name"
 [ -f "snapshots/$name/note.txt" ] && cat "snapshots/$name/note.txt"

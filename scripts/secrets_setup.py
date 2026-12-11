@@ -4,21 +4,18 @@
     mise run secrets:setup            # interactive
     mise run secrets:setup -- --dry-run
 
-Idempotent: secrets that already exist are never overwritten or read back
-except where a derived value needs them (the rclone obscured keys). Values
-that can be generated are generated (state passphrase, new Wi-Fi passwords,
-Cameras PPSK, Drive backup password and salt). You're only asked for what
-only you know: controller URL, API key (or local admin login), SSID name and
-the current Wi-Fi password. The
-Google Drive sign-in runs `rclone authorize` (opens a browser) and stores the
-resulting token in Bitwarden, so no rclone.conf is needed on any machine.
+Idempotent: secrets that already exist are never overwritten. Values that
+can be generated are generated (state passphrase, new Wi-Fi passwords,
+Cameras PPSK). You're only asked for what only you know: controller URL, API
+key (or local admin login), SSID name and the current Wi-Fi password. The
+Drive backup's keys and sign-in are drive-backup's, in its own Bitwarden
+project (scripts/drive_setup.sh, README: Off-site backups).
 
 Needs BWS_ACCESS_TOKEN (machine account with *write* access to the project)
 and BWS_PROJECT_ID. Values are passed to `bws` as arguments, so they are
 briefly visible to other processes of the same user on this machine.
 """
 import argparse
-import base64
 import getpass
 import json
 import os
@@ -28,8 +25,6 @@ import shutil
 import subprocess
 import sys
 
-BACKUP_REMOTE = os.environ.get("UNIFI_BACKUP_REMOTE", "unifibackup").upper()
-DRIVE_REMOTE = "GDRIVE"
 WORDLIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wordlists", "eff_large.txt")
 WIFI_WORDS = 4  # 4 words from 7,772: about 52 bits, plenty for WPA2 at home
 GENERATED_WIFI = ("TF_VAR_wifi_passphrase_iot", "TF_VAR_wifi_passphrase_guest", "WIFI_PPSK_CAMERAS")
@@ -60,11 +55,6 @@ def bws(*args):
     return r.stdout
 
 
-def obscure(value):
-    r = subprocess.run(["rclone", "obscure", "-"], input=value, capture_output=True, text=True, check=True)
-    return r.stdout.strip()
-
-
 def ask(prompt, default=None, secret=False):
     hint = ("Enter = generate" if secret else f"Enter = {default}") if default else "required"
     label = f"{prompt} [{hint}]: "
@@ -73,51 +63,6 @@ def ask(prompt, default=None, secret=False):
         v = v.strip() or (default or "")
         if v:
             return v
-
-
-def parse_authorize(out):
-    """Return the token JSON from `rclone authorize` stdout.
-
-    Older rclone prints the token JSON between `--->` and `<---End paste`.
-    Newer rclone (1.6x+, incl. the pinned 1.71) prints a base64 blob there
-    that decodes to {"token": "<token JSON>"}. Accept both.
-    """
-    m = re.search(r"--->\s*(.*?)\s*<---", out, re.S)
-    if not m:
-        return None
-    blob = m.group(1).strip()
-    if not blob.startswith("{"):
-        try:
-            blob = base64.urlsafe_b64decode(blob + "=" * (-len(blob) % 4)).decode()
-        except ValueError:
-            return None
-    try:
-        data = json.loads(blob)
-    except ValueError:
-        return None
-    if isinstance(data, dict) and isinstance(data.get("token"), str):
-        try:
-            data = json.loads(data["token"])
-        except ValueError:
-            return None
-    if not isinstance(data, dict) or "access_token" not in data:
-        return None
-    return json.dumps(data, separators=(",", ":"))
-
-
-def drive_token(client_id=None, client_secret=None, rerun="mise run secrets:setup"):
-    opts = {"scope": "drive.file"}
-    if client_id and client_secret:  # your own Google OAuth client (README: Off-site backups)
-        opts.update(client_id=client_id, client_secret=client_secret)
-    blob = base64.urlsafe_b64encode(json.dumps(opts).encode()).decode().rstrip("=")
-    print("\nOpening a browser to sign rclone in to Google Drive (scope: files rclone creates only)...")
-    # stderr (the sign-in link) goes to the terminal; the token comes on stdout.
-    r = subprocess.run(["rclone", "authorize", "drive", blob], stdout=subprocess.PIPE, text=True)
-    token = None if r.returncode else parse_authorize(r.stdout)
-    if not token:
-        sys.exit("rclone authorize did not return a token. Secrets saved so far are kept; "
-                 f"rerun `{rerun}` to continue.")
-    return token
 
 
 def main():
@@ -130,9 +75,8 @@ def main():
     project = os.environ.get("BWS_PROJECT_ID")
     if not os.environ.get("BWS_ACCESS_TOKEN") or not project:
         sys.exit("Set BWS_ACCESS_TOKEN and BWS_PROJECT_ID first (see README, One-time setup).")
-    for tool in ("bws", "rclone"):
-        if not shutil.which(tool):
-            sys.exit(f"{tool} not found: run `mise install`.")
+    if not shutil.which("bws"):
+        sys.exit("bws not found: run `mise install`.")
 
     existing = {s["key"]: s for s in json.loads(bws("secret", "list", project, "--output", "json"))}
     values = {k: s.get("value") for k, s in existing.items()}
@@ -180,20 +124,6 @@ def main():
     ensure("TF_VAR_wifi_passphrase_guest", wifi_pass, "Guest SSID password")
     ensure("WIFI_PPSK_CAMERAS", wifi_pass, "Cameras PPSK on the IoT SSID (mise run wifi:ppsk)")
 
-    # --- encrypted Drive backups ---
-    pw = ensure("UNIFI_BACKUP_PASSWORD", strong, "rclone crypt password. Losing it = Drive backups unreadable.")
-    salt = ensure("UNIFI_BACKUP_SALT", strong, "rclone crypt salt. Losing it = Drive backups unreadable.")
-    ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_TYPE", lambda: "drive", "rclone Drive remote")
-    ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_SCOPE", lambda: "drive.file", "rclone Drive remote")
-    ensure(f"RCLONE_CONFIG_{DRIVE_REMOTE}_TOKEN",
-           lambda: drive_token(values.get(f"RCLONE_CONFIG_{DRIVE_REMOTE}_CLIENT_ID"),
-                               values.get(f"RCLONE_CONFIG_{DRIVE_REMOTE}_CLIENT_SECRET")),
-           "rclone Drive OAuth token")
-    ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_TYPE", lambda: "crypt", "rclone crypt remote")
-    # The Drive folder is plain config (UNIFI_BACKUP_DRIVE_PATH in mise.toml), set by bin/backup-path-env.
-    ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_PASSWORD", lambda: obscure(pw), "rclone-obscured UNIFI_BACKUP_PASSWORD")
-    ensure(f"RCLONE_CONFIG_{BACKUP_REMOTE}_PASSWORD2", lambda: obscure(salt), "rclone-obscured UNIFI_BACKUP_SALT")
-
     verb = "Would create" if a.dry_run else "Created"
     print(f"\n{verb} {len(created)}: {', '.join(created) or 'nothing'}")
     print(f"Already present, left untouched: {len(kept)}")
@@ -225,9 +155,8 @@ def offer_escrow(values):
     keys = {k: values.get(k) for k in secrets_escrow.KEYS}
     if all(keys.values()) and secrets_escrow.escrow_current(keys):
         return
-    print("\nRecovery keys (TF_VAR_state_passphrase, UNIFI_BACKUP_PASSWORD, UNIFI_BACKUP_SALT) are not yet "
-          "copied to your personal Bitwarden vault. Without them you can't read state or Drive backups "
-          "if the Secrets Manager project is ever lost.")
+    print("\nThe recovery key (TF_VAR_state_passphrase) is not yet copied to your personal Bitwarden "
+          "vault. Without it you can't read the state if the Secrets Manager project is ever lost.")
     if not sys.stdin.isatty():
         print("Run `mise run secrets:escrow` to copy them.")
         return
