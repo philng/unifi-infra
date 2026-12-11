@@ -78,6 +78,10 @@ run = ["bws --version", "bw --version", "rclone version", "tofu version"]
 
 # ---------- live (talks to the controller; secrets via bws) ----------
 
+[tasks."secrets:token"]
+description = "Replace the saved Bitwarden access token (when Bitwarden answers invalid_client); asks for it"
+run = "bin/bws-creds token"
+
 [tasks."secrets:setup"]
 description = "Create all missing Bitwarden secrets (generates, prompts, Drive sign-in); never overwrites"
 run = "./bin/bws-creds python3 scripts/secrets_setup.py"

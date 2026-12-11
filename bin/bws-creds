@@ -4,6 +4,7 @@
 # macOS Keychain > Linux Secret Service (secret-tool) > ~/.config/unifi-infra/bws.env (mode 600).
 #   bin/bws-creds get NAME        print one value
 #   bin/bws-creds set NAME VALUE  store one value
+#   bin/bws-creds token           ask for a new access token, save it, test it
 #   bin/bws-creds CMD...          run CMD with both exported
 set -euo pipefail
 file="${XDG_CONFIG_HOME:-$HOME/.config}/unifi-infra/bws.env"
@@ -29,9 +30,28 @@ set_() {
   fi
 }
 
+token() {
+  # Replaces the saved token, e.g. after Bitwarden rejects it with
+  # "invalid_client" (expired or revoked). Read without echo, so it never
+  # lands in shell history.
+  local t
+  read -rsp "New Bitwarden access token: " t; echo
+  [ -n "$t" ] || { echo "Nothing entered; the saved token is unchanged." >&2; return 1; }
+  set_ BWS_ACCESS_TOKEN "$t"
+  echo "Saved."
+  if BWS_ACCESS_TOKEN="$t" BWS_PROJECT_ID="${BWS_PROJECT_ID:-$(get BWS_PROJECT_ID)}" \
+     bash -c 'bws secret list "$BWS_PROJECT_ID" >/dev/null'; then
+    echo "Bitwarden accepts it."
+  else
+    echo "Bitwarden rejected it: check the token and that its machine account can read the project." >&2
+    return 1
+  fi
+}
+
 case "${1:-}" in
   get) get "$2"; exit ;;
   set) set_ "$2" "$3"; exit ;;
+  token) token; exit ;;
 esac
 
 BWS_ACCESS_TOKEN="${BWS_ACCESS_TOKEN:-$(get BWS_ACCESS_TOKEN)}"

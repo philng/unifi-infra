@@ -593,6 +593,20 @@ Use **one** of these. Every tool (the provider, `discover`, `snapshot`,
   *Full Management*), and use it only for this repo. Its password lives only in
   Bitwarden. Owner and cloud accounts usually have 2FA and won't work.
 
+### Replacing the Bitwarden access token
+
+If every live task fails with `[400 Bad Request] {"error":"invalid_client"}`,
+the saved access token has expired or been revoked. In the Bitwarden Secrets
+Manager web app, open the machine account (*Machine accounts → unifi-infra →
+Access tokens*), create a new token, then run this and paste it when asked
+(it isn't shown or kept in your shell history):
+
+```sh
+mise run secrets:token
+```
+
+It replaces the saved token and checks that Bitwarden accepts it.
+
 `mise run secrets:setup` (`scripts/secrets_setup.py`) is **idempotent**. It
 creates only secrets that don't exist yet and never overwrites or rotates one,
 so you can rerun it anytime (`mise run secrets:setup -- --dry-run` shows what
