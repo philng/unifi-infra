@@ -49,5 +49,43 @@ class Order(unittest.TestCase):
         self.assertEqual(verify.order_problems({"tofu: a-to-b-replies": {}, "tofu: a-to-b": {"index": 1}}, self.ORDER), [])
 
 
+def pol(name, action, idx, **kw):
+    p = {"name": name, "action": action, "index": idx, "enabled": True,
+         "connection_state_type": "ALL", "protocol": "all",
+         "source": {"zone_id": "z_iot", "matching_target": "ANY"},
+         "destination": {"zone_id": "z_trusted", "matching_target": "ANY", "port_matching_type": "ANY"}}
+    p.update(kw)
+    return p
+
+
+class DefaultVerdict(unittest.TestCase):
+    def verdict(self, pols):
+        p = verify.default_verdict(pols, "z_iot", "z_trusted")
+        return p and p["name"]
+
+    def test_console_default_decides_without_tofu_policies(self):
+        pols = [pol("tofu: iot-to-trusted", "ALLOW", 10000),
+                pol("Block All Traffic", "BLOCK", 2147483647, predefined=True)]
+        self.assertEqual(self.verdict(pols), "Block All Traffic")
+
+    def test_first_catch_all_by_index_wins(self):
+        pols = [pol("Block All Traffic", "BLOCK", 2147483647, predefined=True),
+                pol("my allow", "ALLOW", 10001)]
+        self.assertEqual(self.verdict(pols), "my allow")
+
+    def test_narrow_return_disabled_and_scheduled_policies_dont_decide(self):
+        pols = [pol("returns", "ALLOW", 1, connection_state_type="RESPOND_ONLY"),
+                pol("one host", "ALLOW", 2, destination={"zone_id": "z_trusted", "matching_target": "IP", "ips": ["x"]}),
+                pol("dns", "ALLOW", 3, protocol="tcp_udp"),
+                pol("off", "ALLOW", 4, enabled=False),
+                pol("evenings", "ALLOW", 5, schedule={"mode": "EVERY_DAY"}),
+                pol("Block All Traffic", "BLOCK", 2147483647, predefined=True)]
+        self.assertEqual(self.verdict(pols), "Block All Traffic")
+
+    def test_other_pairs_and_no_catch_all(self):
+        pols = [pol("other pair", "BLOCK", 1, source={"zone_id": "z_cameras"})]
+        self.assertIsNone(self.verdict(pols))
+
+
 if __name__ == "__main__":
     unittest.main()

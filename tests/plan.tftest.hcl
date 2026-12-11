@@ -77,6 +77,15 @@ run "plan_network_plan" {
     condition     = output.expected.networks["IoT"].subnet == "192.168.20.1/24" && contains(output.expected.policies, "tofu: homelab-to-trusted")
     error_message = "verify.py expectations must reflect the plan"
   }
+  assert {
+    condition = (
+      length(output.expected.default_block) == 15 &&
+      contains(output.expected.default_block, ["Homelab", "Trusted"]) &&
+      contains(output.expected.default_block, ["Hotspot", "Internal"]) &&
+      !contains(output.expected.default_block, ["Trusted", "IoT"])
+    )
+    error_message = "verify must check the console's default block for every cannot-initiate pair, and only those"
+  }
 }
 
 run "gateway_locked_down_for_untrusted_zones" {

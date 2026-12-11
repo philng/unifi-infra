@@ -4,7 +4,8 @@
 Reads `tofu output -json expected` on stdin and compares it with the
 controller using GET requests only (it never changes anything):
 networks (VLAN, subnet, mDNS), zone membership, `tofu:` policies being
-present, enabled and in order, SSID -> network mapping, intrusion prevention,
+present, enabled and in order, zone pairs the console blocks by default even
+without the `tofu:` policies, SSID -> network mapping, intrusion prevention,
 DHCP reservations and their
 local DNS names, device assignments and Proxmox guests left on Default. Exits
 non-zero on any mismatch.
@@ -63,6 +64,32 @@ def order_problems(pols, order):
     return out
 
 
+def catch_all(p):
+    """True for an enabled policy that matches every new connection of its zone
+    pair: any protocol, address and port, all connection states, always on."""
+    s, d = p.get("source") or {}, p.get("destination") or {}
+    return (p.get("enabled", True)
+            and (p.get("connection_state_type") or "ALL") == "ALL"
+            and (p.get("protocol") or "all") == "all"
+            and all((x.get("matching_target") or "ANY") == "ANY" for x in (s, d))
+            and all((x.get("port_matching_type") or "ANY") == "ANY" for x in (s, d))
+            and ((p.get("schedule") or {}).get("mode") or "ALWAYS") == "ALWAYS")
+
+
+def default_verdict(policies, src_id, dst_id):
+    """The policy that decides a new connection from zone src_id to zone
+    dst_id when the `tofu:` policies are left out: the first catch-all policy
+    of the pair by index (the console's own defaults sort last). None if the
+    pair has none."""
+    pair = [p for p in policies
+            if (p.get("source") or {}).get("zone_id") == src_id
+            and (p.get("destination") or {}).get("zone_id") == dst_id
+            and not (p.get("name") or "").startswith("tofu: ")
+            and catch_all(p)]
+    pair.sort(key=lambda p: p.get("index") if p.get("index") is not None else float("inf"))
+    return pair[0] if pair else None
+
+
 def main():
     exp = json.load(sys.stdin)
     c = Client()
@@ -96,7 +123,8 @@ def main():
         zmap = {z.get("name"): {id_to_name.get(i) for i in z.get("network_ids", [])} for z in zones}
         for zname, members in exp.get("zones", {}).items():
             check(zname in zmap and set(members) <= zmap[zname], f"zone {zname} contains {members} (got {sorted(x for x in zmap.get(zname, []) if x)})")
-        pols = {p.get("name"): p for p in c.get(v2 + "/firewall-policies")}
+        pol_list = c.get(v2 + "/firewall-policies")
+        pols = {p.get("name"): p for p in pol_list}
         for pname in exp.get("policies", []):
             check(pname in pols and pols[pname].get("enabled", True), f"policy '{pname}' present and enabled")
         wrong = order_problems(pols, exp.get("policy_order") or [])
@@ -105,6 +133,13 @@ def main():
                   + " (drag them into this order in the UniFi app: Settings > Security > Zone Matrix)")
         if exp.get("policy_order") and not wrong:
             check(True, f"allows run before blocks in {len(exp['policy_order'])} zone pairs")
+        zone_id = {z.get("name"): z.get("_id") or z.get("id") for z in zones}
+        for src, dst in exp.get("default_block") or []:
+            p = default_verdict(pol_list, zone_id.get(src), zone_id.get(dst))
+            action = (p or {}).get("action")
+            got = f"{action} from '{p.get('name')}'" if p else "no catch-all policy"
+            check(action in ("BLOCK", "REJECT"),
+                  f"{src} -> {dst} blocked by the console even without the tofu: policies (got {got})")
 
     if exp.get("wlans"):
         wl = {w.get("name"): w for w in c.get(v1 + "/rest/wlanconf")}

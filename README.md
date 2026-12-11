@@ -165,6 +165,12 @@ allows return traffic only, and `tofu: <a>-to-<b>` after it blocks the rest. So
 replies to connections opened from the other side still get through. You can
 see the result in the UniFi app under *Settings → Security → Zone Matrix*.
 
+These blocks restate the console's own default: between zones, new
+connections are blocked unless a policy allows them. `mise run verify` checks
+that default for every "block new connections" pair as if the `tofu:`
+policies weren't there, and fails if anything else in the Zone Matrix would
+let the traffic through.
+
 Order matters: in each zone pair the allows have to run before the blocks.
 The provider can't reorder policies (the console puts each new one at the
 end of its pair), so OpenTofu creates every block after every allow, and
@@ -900,7 +906,8 @@ That's what the live loop is for: `plan` shows exactly what would change,
 `apply` takes a snapshot first, and `verify` (`scripts/verify.py`, read-only)
 confirms on the real controller that each network has the right VLAN, subnet
 and mDNS, each zone has its network, every `tofu:` policy is present and
-enabled, each SSID is on the right network, the reservations have the right
+enabled, the console blocks the "block new connections" zone pairs by default
+even without them, each SSID is on the right network, the reservations have the right
 fixed IPs, assigned devices are on their network, and no Proxmox guest is left
 on Default.
 
