@@ -141,39 +141,39 @@ the same rules, and moves wired ones (see [Moving devices](#moving-devices)).
 
 ### Firewall
 
-Zone policies, all named `tofu: …`:
+Zone policies, all named `tofu: …`. Between zones, the console blocks new
+connections unless a policy allows them, so "blocked by default" below needs
+no policy:
 
-1. Trusted → Mgmt, IoT, Cameras, Homelab, internet: allow
-2. IoT → Trusted, Mgmt: block new connections
-3. Cameras → every home zone: block new connections. Cameras → internet: allow
+1. Trusted → Mgmt, IoT, Cameras, Homelab, internet: allow (Home Assistant on
+   TCP 8123 included)
+2. IoT → Trusted, Mgmt: blocked by default. IoT → internet: allow
+3. Cameras → every home zone: blocked by default. Cameras → internet: allow
 4. Home Assistant (192.168.20.10) → Cameras: allow
-5. Trusted → Home Assistant TCP 8123: allow
-6. Guest → every home zone: block (internet only)
-7. Homelab → every home zone: block new connections. Homelab → internet:
-   allow. Trusted and Mgmt → Homelab: allow, with return traffic
-8. Home Assistant → Caséta bridge TCP 8081 (LEAP) and 8083 (pairing): allow.
+5. Guest → every home zone: blocked by default (internet only)
+6. Homelab → every home zone: blocked by default. Homelab → internet:
+   allow. Trusted and Mgmt → Homelab: allow
+7. Home Assistant → Caséta bridge TCP 8081 (LEAP) and 8083 (pairing): allow.
    Skipped when both are in the same zone (both on IoT, as now), because
    traffic inside a zone is already allowed.
-9. IoT, Cameras, Guest → AdGuard Home on Homelab, DNS (TCP/UDP 53) only
-10. IoT, Cameras, Homelab → the gateway itself (each network's .1, where the
-    console's web UI, SSH and API also answer): only DNS (TCP/UDP 53), DHCP
-    (UDP 67), NTP (UDP 123) and mDNS (UDP 5353, for the mDNS reflector).
-    Ping, IPv6 neighbour discovery and multicast are left alone. Trusted and
-    Mgmt keep full access, and UniFi already limits Guest. If something on
-    those networks has to manage the console (Home Assistant's UniFi
-    integration, for example), set `gateway_lockdown = false` in
-    `site.auto.tfvars`.
+8. IoT, Cameras, Guest → AdGuard Home on Homelab, DNS (TCP/UDP 53) only
+9. IoT, Cameras, Homelab → the gateway itself (each network's .1, where the
+   console's web UI, SSH and API also answer): only DNS (TCP/UDP 53), DHCP
+   (UDP 67), NTP (UDP 123) and mDNS (UDP 5353, for the mDNS reflector).
+   Ping, IPv6 neighbour discovery and multicast are left alone. Trusted and
+   Mgmt keep full access, and UniFi already limits Guest. If something on
+   those networks has to manage the console (Home Assistant's UniFi
+   integration, for example), set `gateway_lockdown = false` in
+   `site.auto.tfvars`. These are the only block policies, because the
+   gateway is reachable by default.
 
-"Block new connections" is two policies per zone pair: `tofu: <a>-to-<b>-replies`
-allows return traffic only, and `tofu: <a>-to-<b>` after it blocks the rest. So
-replies to connections opened from the other side still get through. You can
-see the result in the UniFi app under *Settings → Security → Zone Matrix*.
+Each allow (except towards the internet) has the console add its return
+policy, so replies get back into a zone that is otherwise blocked. You can see
+the result in the UniFi app under *Settings → Security → Zone Matrix*.
 
-These blocks restate the console's own default: between zones, new
-connections are blocked unless a policy allows them. `mise run verify` checks
-that default for every "block new connections" pair as if the `tofu:`
-policies weren't there, and fails if anything else in the Zone Matrix would
-let the traffic through.
+`mise run verify` checks every "blocked by default" pair as if the `tofu:`
+policies weren't there, and fails if anything in the Zone Matrix would let the
+traffic through.
 
 Order matters: in each zone pair the allows have to run before the blocks.
 The provider can't reorder policies (the console puts each new one at the
@@ -931,7 +931,7 @@ skipped, and nothing reruns on merge), using the same pinned tools through
 * `tofu test`: offline plan tests against a mocked UniFi provider. They cover
   the network plan (VLANs, subnets, mDNS, Guest in Hotspot, Homelab isolation
   policies and their order, SSIDs, IPS), Home Assistant on Homelab with the Caséta
-  bridge on IoT (allow-before-block ordering), fixed IPs from discovered MACs,
+  bridge on IoT, fixed IPs from discovered MACs,
   subnets following `lan_prefix`, fixed addresses and names (including
   clashes and out-of-range hosts), AdGuard DNS with and without the
   gateway fallback, and the gateway lockdown.
@@ -947,8 +947,7 @@ That's what the live loop is for: `plan` shows exactly what would change,
 `apply` takes a snapshot first, and `verify` (`scripts/verify.py`, read-only)
 confirms on the real controller that each network has the right VLAN, subnet
 and mDNS, each zone has its network, every `tofu:` policy is present and
-enabled, the console blocks the "block new connections" zone pairs by default
-even without them, each SSID is on the right network, the reservations have the right
+enabled, the console blocks the "blocked by default" zone pairs, each SSID is on the right network, the reservations have the right
 fixed IPs, assigned devices are on their network, and no Proxmox guest is left
 on Default.
 

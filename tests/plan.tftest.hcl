@@ -44,18 +44,14 @@ run "plan_network_plan" {
     error_message = "Homelab network wrong"
   }
   assert {
-    condition     = unifi_firewall_policy.block["homelab-to-trusted"].action == "BLOCK" && unifi_firewall_policy.block["homelab-to-trusted"].connection_state_type == "ALL"
-    error_message = "Homelab must be blocked from initiating to Trusted"
-  }
-  assert {
     condition = (
-      unifi_firewall_policy.allow["homelab-to-trusted-replies"].action == "ALLOW" &&
-      unifi_firewall_policy.allow["homelab-to-trusted-replies"].connection_state_type == "RESPOND_ONLY" &&
-      !unifi_firewall_policy.allow["homelab-to-trusted-replies"].create_allow_respond &&
-      join(",", local.policy_pairs["homelab>trusted"]) == "homelab-to-trusted-replies,homelab-to-trusted" &&
-      contains(output.expected.policy_order, ["tofu: homelab-to-trusted-replies", "tofu: homelab-to-trusted"])
+      length([for k, p in unifi_firewall_policy.allow : k if p.connection_state_type != "ALL"]) == 0 &&
+      length([for k, _ in local.policies : k if strcontains(k, "replies")]) == 0 &&
+      !contains(keys(local.policies), "homelab-to-trusted") &&
+      !contains(keys(local.policies), "trusted-to-ha-8123") &&
+      length(local.policy_groups.block) == length(local.gateway_policies)
     )
-    error_message = "Replies from Homelab to Trusted must be allowed, ordered before the block"
+    error_message = "Cannot-initiate pairs are left to the console's default block: the only blocks are the gateway lockdown"
   }
   assert {
     condition     = alltrue([for k, p in unifi_firewall_policy.allow : !p.create_allow_respond if endswith(k, "-to-external")])
@@ -74,7 +70,7 @@ run "plan_network_plan" {
     error_message = "SSIDs wrong"
   }
   assert {
-    condition     = output.expected.networks["IoT"].subnet == "192.168.20.1/24" && contains(output.expected.policies, "tofu: homelab-to-trusted")
+    condition     = output.expected.networks["IoT"].subnet == "192.168.20.1/24" && contains(output.expected.policies, "tofu: trusted-to-homelab") && !contains(output.expected.policies, "tofu: homelab-to-trusted")
     error_message = "verify.py expectations must reflect the plan"
   }
   assert {
@@ -107,8 +103,8 @@ run "gateway_locked_down_for_untrusted_zones" {
     error_message = "Trusted, Mgmt and Guest keep the gateway as the controller has it"
   }
   assert {
-    condition     = !unifi_firewall_policy.block["homelab-to-trusted"].destination.match_opposite_ports && unifi_firewall_policy.block["homelab-to-trusted"].destination.port_matching_type == "ANY"
-    error_message = "Whole-zone blocks still match every port"
+    condition     = alltrue([for k, p in unifi_firewall_policy.block : p.destination.match_opposite_ports])
+    error_message = "Every block is a gateway lockdown with its open ports"
   }
   assert {
     condition     = contains(output.expected.policies, "tofu: iot-to-gateway-tcp")
@@ -140,8 +136,8 @@ run "plan_haos_in_homelab_lutron_in_iot" {
     error_message = "HAOS -> Lutron policy missing"
   }
   assert {
-    condition     = contains([for o in output.expected.policy_order : o[0]], "tofu: haos-to-lutron-8081")
-    error_message = "Allow must be ordered before the Homelab -> IoT block"
+    condition     = contains(output.expected.default_block, ["Homelab", "IoT"]) && unifi_firewall_policy.allow["haos-to-lutron-8081"].create_allow_respond
+    error_message = "Homelab -> IoT stays blocked by default, with HAOS -> Lutron (and its return traffic) as the exception"
   }
   assert {
     condition     = unifi_client.reservation["haos"].fixed_ip == "10.0.50.20"
@@ -336,8 +332,8 @@ run "adguard_dns_for_every_network" {
     error_message = "IoT, Cameras and Guest may reach AdGuard on 53 only"
   }
   assert {
-    condition     = local.policy_pairs["cameras>homelab"][0] == "cameras-to-adguard-dns" && anytrue([for o in output.expected.policy_order : index(o, "tofu: hotspot-to-adguard-dns") < index(o, "tofu: guest-to-homelab") if contains(o, "tofu: hotspot-to-adguard-dns")])
-    error_message = "The DNS allow must come before the Cameras/Guest -> Homelab blocks"
+    condition     = contains(output.expected.default_block, ["Cameras", "Homelab"]) && contains(output.expected.default_block, ["Hotspot", "Homelab"]) && unifi_firewall_policy.allow["cameras-to-adguard-dns"].create_allow_respond
+    error_message = "Apart from DNS to AdGuard, Cameras and Guest stay blocked from Homelab by default"
   }
 }
 

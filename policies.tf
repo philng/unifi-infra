@@ -1,9 +1,10 @@
 # ---------------------------------------------------------------------------
 # Zone-based firewall policies.
 #
-# "Cannot initiate" rules are a pair: "<src>-to-<dst>-replies" allows return
-# traffic only (RESPOND_ONLY), then "<src>-to-<dst>" blocks everything else, so
-# replies to connections opened from the other side still flow.
+# "Cannot initiate" needs no policy: the console blocks new connections
+# between zones unless a policy allows them, and each allow's return policy
+# (create_allow_respond) lets replies back. local.default_block lists those
+# pairs, and `mise run verify` checks the console still blocks each one.
 #
 # Order: the controller evaluates a zone pair's policies in order, and the
 # provider can't set it (it appends each new policy to the end of its pair).
@@ -16,12 +17,13 @@
 #
 # Intent (from the network plan + Homelab ask):
 #   1. Trusted -> everything: allow
-#   2. IoT -> Trusted / Mgmt: block
-#   3. Cameras -> internal: block; Cameras -> internet: allow
+#   2. IoT -> Trusted / Mgmt: blocked by default; IoT -> internet: allow
+#   3. Cameras -> home zones: blocked by default; Cameras -> internet: allow
 #   4. Home Assistant -> Cameras: allow
-#   5. Trusted -> Home Assistant :8123: allow (also covered by 1; kept explicit)
-#   6. Guest: internet only
-#   7. Homelab cannot initiate to home zones; Trusted and Mgmt can reach Homelab
+#   5. Trusted -> Home Assistant :8123: covered by 1
+#   6. Guest: internet only (home zones blocked by default)
+#   7. Homelab -> home zones: blocked by default; Homelab -> internet: allow;
+#      Trusted and Mgmt can reach Homelab
 #   8. HAOS -> Lutron Caseta bridge: allow (only when they are in different zones)
 #   9. IoT, Cameras, Guest -> AdGuard on Homelab, DNS (53) only (when AdGuard is set)
 #  10. IoT, Cameras, Homelab -> the gateway itself: only DNS, DHCP, NTP and mDNS
@@ -30,7 +32,13 @@
 locals {
   home_zones = ["internal", "trusted", "iot", "cameras", "homelab"]
 
-  block_new = { replies = true }
+  # Pairs the console blocks by default, with no policy here (2, 3, 6, 7).
+  default_block = concat(
+    [for dst in ["trusted", "internal"] : ["iot", dst]],
+    [for dst in setsubtract(local.home_zones, ["cameras"]) : ["cameras", dst]],
+    [for dst in local.home_zones : ["hotspot", dst]],
+    [for dst in setsubtract(local.home_zones, ["homelab"]) : ["homelab", dst]],
+  )
 
   base_policies = merge(
     # 1. Trusted -> all
@@ -38,16 +46,10 @@ locals {
       "trusted-to-${dst}" => { action = "ALLOW", src = "trusted", dst = dst }
     },
 
-    # 2. IoT -> Trusted / Mgmt
-    { for dst in ["trusted", "internal"] :
-      "iot-to-${dst}" => merge(local.block_new, { action = "BLOCK", src = "iot", dst = dst })
-    },
+    # 2. IoT -> internet
     { "iot-to-external" = { action = "ALLOW", src = "iot", dst = "external" } },
 
-    # 3. Cameras -> internal block, internet allow
-    { for dst in setsubtract(local.home_zones, ["cameras"]) :
-      "cameras-to-${dst}" => merge(local.block_new, { action = "BLOCK", src = "cameras", dst = dst })
-    },
+    # 3. Cameras -> internet
     { "cameras-to-external" = { action = "ALLOW", src = "cameras", dst = "external" } },
 
     # 4. HA -> Cameras
@@ -58,24 +60,7 @@ locals {
       }
     },
 
-    # 5. Trusted -> HA on 8123
-    {
-      "trusted-to-ha-8123" = {
-        action   = "ALLOW", src = "trusted", dst = var.haos.zone
-        dst_ips  = [local.haos_ip]
-        protocol = "tcp", dst_port = 8123
-      }
-    },
-
-    # 6. Guest (Hotspot zone) -> home zones blocked; internet stays allowed by default
-    { for dst in local.home_zones :
-      "guest-to-${dst}" => merge(local.block_new, { action = "BLOCK", src = "hotspot", dst = dst })
-    },
-
-    # 7. Homelab: cannot initiate into home; internet allowed; Mgmt can reach it
-    { for dst in setsubtract(local.home_zones, ["homelab"]) :
-      "homelab-to-${dst}" => merge(local.block_new, { action = "BLOCK", src = "homelab", dst = dst })
-    },
+    # 7. Homelab -> internet; Mgmt can reach Homelab
     { "homelab-to-external" = { action = "ALLOW", src = "homelab", dst = "external" } },
     { "internal-to-homelab" = { action = "ALLOW", src = "internal", dst = "homelab" } },
   )
@@ -91,13 +76,6 @@ locals {
       }
     }
   )
-
-  # Each "cannot initiate" block gets its return-traffic-only allow.
-  reply_policies = {
-    for k, p in local.base_policies : "${k}-replies" => {
-      action = "ALLOW", src = p.src, dst = p.dst, respond_only = true
-    } if try(p.replies, false)
-  }
 
   # 9. Every network may use AdGuard (on Homelab) for DNS, and nothing else there.
   #    Trusted and Mgmt can already reach Homelab.
@@ -125,7 +103,7 @@ locals {
     }
   ]...)
 
-  policies = merge(local.base_policies, local.reply_policies, local.lutron_policies, local.adguard_policies, local.gateway_policies)
+  policies = merge(local.base_policies, local.lutron_policies, local.adguard_policies, local.gateway_policies)
 
   # Order inside each zone pair: allows run before blocks (checked by verify).
   policy_pairs = {
@@ -154,8 +132,8 @@ resource "unifi_firewall_policy" "allow" {
   protocol    = try(each.value.protocol, "all")
   ip_version  = "BOTH"
 
-  create_allow_respond  = each.value.dst != "external" && !try(each.value.respond_only, false)
-  connection_state_type = try(each.value.respond_only, false) ? "RESPOND_ONLY" : "ALL"
+  create_allow_respond  = each.value.dst != "external"
+  connection_state_type = "ALL"
 
   source = {
     zone_id         = local.zone_ids[each.value.src]
