@@ -804,9 +804,16 @@ so the backups already on Drive stay readable. On a new setup it generates the
 keys and opens a browser for the Google sign-in. It then offers to copy the
 keys into your personal vault as a secure note (`drive-backup recovery keys`),
 because without them the backups can't be read. Once `mise run backup:check`
-passes, you can delete the old `UNIFI_BACKUP_*` and `RCLONE_CONFIG_*` secrets
-from this repo's project in the Secrets Manager web app. Nothing uses them
-any more.
+passes, the old `UNIFI_BACKUP_*` and `RCLONE_CONFIG_*` secrets in this repo's
+project are leftovers that nothing uses. Delete them with:
+
+```sh
+mise run backup:cleanup
+```
+
+It runs the check again, makes sure the `drive-backup` project has the same
+encryption password and salt (so every backup on Drive stays readable), lists
+the names and asks before deleting. Values are never printed.
 
 To check it, or to find out why it doesn't work:
 
@@ -975,6 +982,7 @@ on Default.
 | `scripts/snapshot.py` | pre-apply `.unf` backup and JSON dump, uploaded encrypted to Drive |
 | `scripts/site_sync.sh` | backs up / restores gitignored site files and state to Drive |
 | `scripts/drive_setup.sh` | sets up and checks the Drive backup with drive-backup (`mise run backup:setup`, `backup:check`) |
+| `scripts/drive_cleanup.py` | deletes the old Drive secrets after the move to drive-backup (`mise run backup:cleanup`) |
 | `scripts/tools.sh` | installs the pinned bws-kit and drive-backup into `.tools/` (`mise run tools`) |
 | `scripts/backup_restore.sh` | downloads and decrypts one snapshot (`mise run backup:restore`) |
 | `scripts/secrets_setup.py` | creates missing Bitwarden secrets (`mise run secrets:setup`) |
