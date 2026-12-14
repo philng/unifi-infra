@@ -33,6 +33,15 @@ class Ips(unittest.TestCase):
                          {"ips_mode", "advanced_filtering_preference", "enabled_networks", "enabled_categories"})
 
 
+class PeerBlockers(unittest.TestCase):
+    def test_none_on(self):
+        self.assertEqual(verify.peer_blockers({"bc_filter_enabled": False, "proxy_arp": False}), [])
+
+    def test_lists_what_is_on(self):
+        self.assertEqual(verify.peer_blockers({"bc_filter_enabled": True, "proxy_arp": True, "l2_isolation": False}),
+                         ["Multicast and Broadcast Control", "Proxy ARP"])
+
+
 class Order(unittest.TestCase):
     ORDER = [["tofu: a-to-b-replies", "tofu: a-to-b"]]
 

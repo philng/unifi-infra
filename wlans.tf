@@ -40,6 +40,12 @@ resource "unifi_wlan" "this" {
 
   is_guest     = each.value.guest
   l2_isolation = each.value.guest
+  # Off so devices on the same Wi-Fi can find each other (a phone and a WiiM,
+  # Sonos or Chromecast). With proxy ARP the access points answer address
+  # lookups for the devices they know about, and a device they've lost track
+  # of stops being reachable. Multicast and Broadcast Control does the same
+  # damage but the provider can't set it; `mise run verify` checks it is off.
+  proxy_arp = false
 
   lifecycle {
     prevent_destroy = true

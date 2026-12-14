@@ -90,6 +90,20 @@ def default_verdict(policies, src_id, dst_id):
     return pair[0] if pair else None
 
 
+# Wi-Fi settings that stop devices on the same SSID from reaching each other
+# (phone apps then can't connect to speakers and casting devices).
+PEER_BLOCKERS = {
+    "bc_filter_enabled": "Multicast and Broadcast Control",
+    "proxy_arp": "Proxy ARP",
+    "l2_isolation": "Client Device Isolation",
+}
+
+
+def peer_blockers(wlan):
+    """Names of the settings on this SSID that keep its devices apart."""
+    return [label for key, label in PEER_BLOCKERS.items() if wlan.get(key)]
+
+
 def main():
     exp = json.load(sys.stdin)
     c = Client()
@@ -162,6 +176,10 @@ def main():
                 check("Cameras" in ppsk, f"SSID {ssid} has a Cameras key (if not: mise run wifi:ppsk)")
             if w and ssid.endswith("-IoT"):
                 check(band_ok(w), f"SSID {ssid} is 2.4 GHz only (if not: mise run wifi:ppsk)")
+            if w and net == "Trusted":
+                on = peer_blockers(w)
+                check(not on, f"SSID {ssid} lets its devices reach each other" + (
+                    f" (turn off in the UniFi app: {', '.join(on)})" if on else ""))
 
     want_ips = exp.get("ips")
     if want_ips:
