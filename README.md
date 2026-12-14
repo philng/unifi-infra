@@ -121,6 +121,15 @@ changed. `./bin/tf output addresses` prints the actual values.
   2.4 GHz only.
 * `<SSID>-Guest` → Guest.
 
+**Devices on the same Wi-Fi reach each other.** On `<SSID>` (Trusted),
+*Client Device Isolation* and *Proxy ARP* are off (set by `mise run apply`)
+and *Multicast and Broadcast Control* must be off too: the provider can't set
+that one, so `mise run verify` fails if it's on. Any of them stops a phone
+from connecting to a WiiM, Sonos or Chromecast on the same network: the app
+shows the device online (through its cloud) but can't connect to it. Turn
+them off in the UniFi app under *WiFi → `<SSID>` → Advanced* (set it to
+*Manual* to see them).
+
 ### Which network for a device
 
 * **Trusted:** phones and laptops, and anything you set up or control from a
