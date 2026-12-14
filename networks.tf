@@ -74,7 +74,12 @@ resource "unifi_network" "this" {
   domain_name = var.local_domain
 
   multicast_dns = each.value.mdns
-  igmp_snooping = true
+  # IGMP snooping ("Multicast Filtering" in the app) is off on Trusted. With
+  # no IGMP querier on the network, switches and access points stop sending
+  # multicast to a device a few minutes after it joined, and the phone apps
+  # of speakers and casting devices (WiiM, Sonos, Chromecast) find them over
+  # UPnP/SSDP multicast. Trusted is where those devices live (README).
+  igmp_snooping = each.key != "trusted"
 
   # Zone membership of our custom zones is managed from the zone side
   # (zones.tf). Guest goes into the built-in Hotspot zone, which isn't managed,
