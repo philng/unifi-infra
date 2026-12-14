@@ -314,15 +314,6 @@ exists, do it in the UniFi app: *Settings → Networks*, either on the network
 itself or under *Global Network Settings → Multicast DNS*, depending on the
 console version.
 
-### Multicast filtering on Trusted
-
-IGMP snooping (*Multicast Filtering* in the UniFi app) is off on Trusted and
-on everywhere else. Speakers and casting devices (WiiM, Sonos, Chromecast)
-are found by their phone apps over multicast, and without an IGMP querier on
-the network the switches and access points stop forwarding it to them a few
-minutes after they join, so the app can't find them. `mise run plan` and
-`mise run apply` set it.
-
 ### Guest
 
 Guest is created as a normal ("corporate") network and pinned to the built-in

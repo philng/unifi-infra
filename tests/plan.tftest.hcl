@@ -32,10 +32,6 @@ run "plan_network_plan" {
     error_message = "mDNS should be on for Trusted and IoT only"
   }
   assert {
-    condition     = !unifi_network.this["trusted"].igmp_snooping && unifi_network.this["iot"].igmp_snooping
-    error_message = "IGMP snooping should be off on Trusted (speaker and cast discovery) and on elsewhere"
-  }
-  assert {
     condition     = unifi_network.this["guest"].purpose == "corporate" && unifi_network.this["guest"].firewall_zone_id == "000000000000000000000001" && !unifi_network.this["guest"].multicast_dns
     error_message = "Guest must be a corporate network pinned to the Hotspot zone, mDNS off"
   }
