@@ -8,8 +8,8 @@ variable "state_passphrase" {
   sensitive   = true
 }
 
-# One Bitwarden secret per Wi-Fi password. To rotate: edit the secret in
-# Bitwarden, then run `./bin/tf apply`.
+# One Bitwarden secret per Wi-Fi password. To change one, see the README,
+# "Changing a Wi-Fi password".
 variable "wifi_passphrase_trusted" {
   description = "Passphrase for the Trusted SSID (BWS key: TF_VAR_wifi_passphrase_trusted)."
   type        = string

@@ -95,7 +95,7 @@ description = "Sign in to Google Drive again (backup:check says invalid_grant: t
 run = "drive-backup signin"
 
 [tasks."secrets:rotate-wifi"]
-description = "Replace the generated Wi-Fi passwords (IoT, Guest, Cameras key) with new random words in Bitwarden"
+description = "Replace the generated Wi-Fi passwords (IoT, Guest, Cameras key) with new random words in Bitwarden; -- --trusted replaces only the main Wi-Fi password"
 run = "./bin/bws-creds python3 scripts/secrets_setup.py --rotate-wifi"
 
 [tasks."secrets:escrow"]

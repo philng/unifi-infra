@@ -395,8 +395,39 @@ mise run apply
 mise run wifi:ppsk
 ```
 
-The main Wi-Fi keeps its password unless you change
-`TF_VAR_wifi_passphrase_trusted` yourself.
+The main Wi-Fi keeps its password unless you change it on purpose.
+
+### New password for the main Wi-Fi
+
+Every device on `<SSID>` loses its connection the moment the new password is
+applied, so first list them (UniFi app, *Client Devices*) and find out how the
+ones without a screen change Wi-Fi in their own apps. Keep the current
+password in your personal vault until every device is back, in case you need
+to put it back. Run these one at a time from a machine that isn't on `<SSID>`
+(wired, for example), because the apply drops this machine too:
+
+```sh
+mise run secrets:rotate-wifi -- --trusted
+```
+
+```sh
+mise run plan
+```
+
+```sh
+mise run apply
+```
+
+```sh
+mise run verify
+```
+
+The first writes 5 random words to `TF_VAR_wifi_passphrase_trusted` without
+printing them (about 65 bits); read the new password in the Bitwarden web app
+to type it on your devices. Only the main Wi-Fi changes. The plan should show
+one change, the `passphrase` of `unifi_wlan.this["home"]`; stop if it shows
+anything else. To pick your own password instead, edit the secret in
+Bitwarden and run the same last three.
 
 ## Proxmox
 
@@ -639,7 +670,7 @@ it would do).
 | `UNIFI_API_KEY` **or** `UNIFI_USERNAME` + `UNIFI_PASSWORD` | asks which method you use, then for the key or the local admin login (hidden input) |
 | `UNIFI_INSECURE` | asks (default `true`, for the console's self-signed cert) |
 | `TF_VAR_ssid_base` | asks for the main SSID name (kept out of git) |
-| `TF_VAR_wifi_passphrase_trusted` | asks for the **current** `<SSID>` password so devices stay connected, or press Enter to generate one |
+| `TF_VAR_wifi_passphrase_trusted` | asks for the **current** `<SSID>` password so devices stay connected, or press Enter to generate one. To change it later, see [New password for the main Wi-Fi](#new-password-for-the-main-wi-fi) |
 | `TF_VAR_state_passphrase` | generated (encrypts state, **don't lose it**) |
 | `TF_VAR_wifi_passphrase_iot`, `TF_VAR_wifi_passphrase_guest`, `WIFI_PPSK_CAMERAS` | generated: 4 random words from the [EFF word list](https://www.eff.org/dice), e.g. `word-word-word-word` (about 52 bits) |
 | `PROXMOX_*` | `mise run secrets:proxmox` (see [Proxmox](#proxmox)) |
