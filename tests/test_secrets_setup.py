@@ -27,5 +27,32 @@ class RotateWifi(unittest.TestCase):
         self.assertEqual(calls[2][:3], ("secret", "create", "WIFI_PPSK_CAMERAS"))
 
 
+class RotateTrusted(unittest.TestCase):
+    def test_edits_only_the_trusted_secret_with_five_words(self):
+        from unittest import mock
+        existing = {"TF_VAR_wifi_passphrase_trusted": {"id": "t"}, "TF_VAR_wifi_passphrase_iot": {"id": "i"}}
+        with mock.patch.object(secrets_setup, "bws") as bws, mock.patch("builtins.print") as out:
+            secrets_setup.rotate_trusted(existing, dry_run=False)
+        self.assertEqual(len(bws.call_args_list), 1)
+        args = bws.call_args.args
+        self.assertEqual(args[:3], ("secret", "edit", "t"))
+        value = args[args.index("--value") + 1]
+        self.assertEqual(len(value.split("-")), 5)
+        printed = " ".join(str(a) for c in out.call_args_list for a in c.args)
+        self.assertNotIn(value, printed)
+
+    def test_dry_run_changes_nothing(self):
+        from unittest import mock
+        with mock.patch.object(secrets_setup, "bws") as bws, mock.patch("builtins.print"):
+            secrets_setup.rotate_trusted({"TF_VAR_wifi_passphrase_trusted": {"id": "t"}}, dry_run=True)
+        bws.assert_not_called()
+
+    def test_missing_secret_is_not_created(self):
+        from unittest import mock
+        with mock.patch.object(secrets_setup, "bws") as bws, self.assertRaises(SystemExit):
+            secrets_setup.rotate_trusted({}, dry_run=False)
+        bws.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,8 @@ import sys
 WORDLIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wordlists", "eff_large.txt")
 WIFI_WORDS = 4  # 4 words from 7,772: about 52 bits, plenty for WPA2 at home
 GENERATED_WIFI = ("TF_VAR_wifi_passphrase_iot", "TF_VAR_wifi_passphrase_guest", "WIFI_PPSK_CAMERAS")
+TRUSTED_WIFI = "TF_VAR_wifi_passphrase_trusted"
+TRUSTED_WORDS = 5  # the main Wi-Fi gets one more word: about 65 bits
 
 
 def words():
@@ -70,7 +72,11 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="show what would be created")
     ap.add_argument("--rotate-wifi", action="store_true",
                     help="replace the generated Wi-Fi passwords (IoT, Guest, Cameras key) with new ones")
+    ap.add_argument("--trusted", action="store_true",
+                    help="with --rotate-wifi: replace only the main (Trusted) Wi-Fi password instead")
     a = ap.parse_args()
+    if a.trusted and not a.rotate_wifi:
+        ap.error("--trusted only works with --rotate-wifi (mise run secrets:rotate-wifi -- --trusted)")
 
     project = os.environ.get("BWS_PROJECT_ID")
     if not os.environ.get("BWS_ACCESS_TOKEN") or not project:
@@ -80,6 +86,8 @@ def main():
 
     existing = {s["key"]: s for s in json.loads(bws("secret", "list", project, "--output", "json"))}
     values = {k: s.get("value") for k, s in existing.items()}
+    if a.rotate_wifi and a.trusted:
+        return rotate_trusted(existing, a.dry_run)
     if a.rotate_wifi:
         return rotate_wifi(existing, project, a.dry_run)
     created, kept = [], []
@@ -147,6 +155,22 @@ def rotate_wifi(existing, project, dry_run):
               "  mise run plan\n"
               "  mise run apply\n"
               "  mise run wifi:ppsk")
+
+
+def rotate_trusted(existing, dry_run):
+    """A new random-word password for the main Wi-Fi. Never printed: read it in the Bitwarden web app."""
+    if TRUSTED_WIFI not in existing:
+        sys.exit(f"{TRUSTED_WIFI} isn't in Bitwarden yet: run `mise run secrets:setup` first.")
+    if dry_run:
+        print(f"Would replace {TRUSTED_WIFI}")
+        return
+    bws("secret", "edit", existing[TRUSTED_WIFI]["id"], "--value", wifi_pass(TRUSTED_WORDS), "--output", "none")
+    print(f"Replaced {TRUSTED_WIFI}. Every device on the main Wi-Fi loses its connection at the apply.\n"
+          "Read the new password in the Bitwarden web app. Next (README, Changing a Wi-Fi password), "
+          "from a wired machine, one at a time:\n"
+          "  mise run plan\n"
+          "  mise run apply\n"
+          "  mise run verify")
 
 
 def offer_escrow(values):
