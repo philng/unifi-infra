@@ -56,6 +56,16 @@ class Plan(unittest.TestCase):
         # Without a default, unassigned guests are left alone.
         self.assertEqual(pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): True})[0], [])
 
+    def test_skipped_guests_are_reported(self):
+        hand = guest("clone", "virtio=AA:BB:CC:00:00:77,bridge=vmbr0,tag=20")
+        bare = dict(guest("bare", QEMU), nics={})
+        changes, _, notes = pt.plan([hand, bare], {}, VLANS, {("pve", "vmbr0"): True}, default="Homelab")
+        self.assertEqual(changes, [])
+        self.assertTrue(any("clone net0: VLAN tag 20 set by hand" in n and "devices:assign" in n for n in notes))
+        self.assertIn("bare: no network device, skipped", notes)
+        _, _, notes = pt.plan([guest("vm", QEMU)], {}, VLANS, {("pve", "vmbr0"): True}, default=None)
+        self.assertIn("untagged (Default)", notes[0])
+
     def test_container_fixed_ip_follows_it(self):
         gws = {"Homelab": "192.168.50.1/24", "IoT": "192.168.20.1/24", "Default": "192.168.1.1/24"}
         static = "name=eth0,bridge=vmbr0,hwaddr=AA:BB:CC:00:00:53,ip=192.168.1.53/24,gw=192.168.1.1,type=veth"

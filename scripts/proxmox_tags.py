@@ -152,6 +152,8 @@ def plan(guests, targets, vlans, bridges, default=None, gateways=None, reserved=
     gateways, reserved = gateways or {}, reserved or {}
     changes, enable, notes = [], set(), []
     for g in guests:
+        if not g["nics"]:
+            notes.append(f"{g['name']}: no network device, skipped")
         for key, value in sorted(g["nics"].items()):
             mac = nic_mac(value)
             have = nic_field(value, "tag")
@@ -160,6 +162,11 @@ def plan(guests, targets, vlans, bridges, default=None, gateways=None, reserved=
             if not net and default and have is None:
                 net, why = default, " (default for unassigned guests)"
             if not net:
+                if have is not None:
+                    notes.append(f"{g['name']} {key}: VLAN tag {have} set by hand and no network chosen for it, "
+                                 "left alone (choose one in `mise run devices:assign` to move it)")
+                else:
+                    notes.append(f"{g['name']} {key}: untagged (Default) and no network chosen for it, left alone")
                 continue
             if net not in vlans:
                 notes.append(f"{g['name']} {key}: network {net} not found on the controller, skipped")
@@ -250,6 +257,8 @@ def main():
     guests, bridges = collect(px)
     default = None if a.default_network.lower() == "none" else a.default_network
     changes, enable, notes = plan(guests, targets, vlans, bridges, default, gateways, reserved)
+    nodes = sorted({g["node"] for g in guests})
+    print(f"Found {len(guests)} guest(s) on {', '.join(nodes) or 'no nodes'} (templates are skipped).")
     for n in notes:
         print(f"  skip  {n}")
     for node, bridge in enable:
