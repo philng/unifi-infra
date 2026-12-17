@@ -628,6 +628,15 @@ mise run secrets:token
 
 It replaces the saved token and checks that Bitwarden accepts it.
 
+If tasks still fail with `invalid_client` after that, an old token is exported
+in your shell and wins over the saved one (`secrets:token` warns about this).
+Remove the `BWS_ACCESS_TOKEN` line from your shell startup file (e.g.
+`~/.zshrc`), then run this in the same terminal:
+
+```sh
+unset BWS_ACCESS_TOKEN
+```
+
 `mise run secrets:setup` (`scripts/secrets_setup.py`) is **idempotent**. It
 creates only secrets that don't exist yet and never overwrites or rotates one,
 so you can rerun it anytime (`mise run secrets:setup -- --dry-run` shows what

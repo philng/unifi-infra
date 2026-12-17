@@ -34,14 +34,22 @@ token() {
   # Replaces the saved token, e.g. after Bitwarden rejects it with
   # "invalid_client" (expired or revoked). Read without echo, so it never
   # lands in shell history.
-  local t
+  local t shadowed=
   read -rsp "New Bitwarden access token: " t; echo
   [ -n "$t" ] || { echo "Nothing entered; the saved token is unchanged." >&2; return 1; }
   set_ BWS_ACCESS_TOKEN "$t"
   echo "Saved."
+  if [ -n "${BWS_ACCESS_TOKEN:-}" ] && [ "$BWS_ACCESS_TOKEN" != "$t" ]; then
+    # An exported token wins over the saved one, so every task would keep
+    # using the old token.
+    echo "BWS_ACCESS_TOKEN is also exported in your shell, and that older token wins over the saved one." >&2
+    echo "Remove it from your shell startup file (e.g. ~/.zshrc) and run: unset BWS_ACCESS_TOKEN" >&2
+    shadowed=1
+  fi
   if BWS_ACCESS_TOKEN="$t" BWS_PROJECT_ID="${BWS_PROJECT_ID:-$(get BWS_PROJECT_ID)}" \
      bash -c 'bws secret list "$BWS_PROJECT_ID" >/dev/null'; then
     echo "Bitwarden accepts it."
+    [ -z "${shadowed:-}" ] || return 1
   else
     echo "Bitwarden rejected it: check the token and that its machine account can read the project." >&2
     return 1
