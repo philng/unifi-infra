@@ -402,11 +402,28 @@ The main Wi-Fi keeps its password unless you change
 
 Leave the Proxmox host's switch port on the default *Allow All* profile
 (trunk). The host itself stays untagged on Default. Guests get a VLAN tag per
-network (IoT `20`, Homelab `50`, and so on), which this repo sets for you.
+network (IoT `20`, Homelab `50`, and so on).
+
+### Shared with proxmox-infra
+
+The Proxmox server has its own repo, proxmox-infra. Each thing has one owner:
+
+| Thing | Owner | The other repo |
+|---|---|---|
+| Networks, VLAN IDs, subnets, zone firewall, Wi-Fi, switch ports | unifi-infra | reads them (its `lan.yml` and docs/NETWORK.md follow) |
+| DHCP reservations (fixed IPs) and local DNS names | unifi-infra | gives each guest a fixed MAC and uses DHCP inside it |
+| Guests (create, size, disks, MACs), the node, `vmbr0`, the Proxmox firewall, Proxmox users and tokens | proxmox-infra | never changes them |
+| VLAN tag of a guest proxmox-infra creates (Proxmox tag `tofu`) | proxmox-infra (`guest_vlans` in its `lan.yml`) | `proxmox:tags` only checks it |
+| VLAN tag of any other guest | unifi-infra (`proxmox:tags`) | |
+| AdGuard Home's config | proxmox-infra (`AdGuardHome.yaml`) | `adguard:local-dns` adds rules that file already has |
+
+So to move a proxmox-infra guest to another network, change `guest_vlans` in
+proxmox-infra and apply it there; choose the same network here in
+`mise run devices:assign` so `verify` agrees.
 
 One-time: create an API token in the Proxmox web UI under *Datacenter →
 Permissions → API Tokens → Add*, user `root@pam`, token ID `unifi-infra`,
-untick *Privilege Separation* (so it can change the bridge and guests), and
+untick *Privilege Separation* (so it can change guests' network cards), and
 copy the secret (it's shown only once). Then save it in Bitwarden; this asks
 for the URL (e.g. `https://<proxmox-host>:8006`), the token ID and the
 secret:
@@ -426,6 +443,11 @@ Each guest NIC is matched by MAC to the network you picked in
 AdGuard → Homelab). Guests with neither, and no VLAN tag yet, go on
 **Homelab**, so a new VM doesn't sit on Default next to your UniFi gear.
 
+* Guests with the Proxmox tag `tofu` belong to proxmox-infra, which sets
+  their VLAN tag. `proxmox:tags` never changes them. If the network you chose
+  for one here differs from its tag, it prints a `CONFLICT` line, changes
+  nothing for that guest and exits with an error: change it on one side (see
+  [Shared with proxmox-infra](#shared-with-proxmox-infra)).
 * To keep a guest on Default, choose Default for it in `mise run devices:assign`.
 * A tag you set by hand on an unassigned guest is left alone, and
   `mise run proxmox:tags -- --default-network none` skips unassigned guests.
@@ -435,14 +457,11 @@ AdGuard → Homelab). Guests with neither, and no VLAN tag yet, go on
 * `mise run verify` fails for any Proxmox guest on Default that you didn't
   choose Default for.
 
-It shows the changes and asks first. If `vmbr0` isn't VLAN-aware yet it makes
-it so (the host's networking reloads for a few seconds and keeps its
-address), sets the tags, then offers to reboot the changed guests so they get
-an address on the new network. Rerunning it is safe.
-
-If the host doesn't come back after the bridge change, open the Proxmox
-console, remove `bridge-vlan-aware yes` from `vmbr0` in
-`/etc/network/interfaces` and run `ifreload -a`.
+It shows the changes and asks first, sets the tags, then offers to reboot the
+changed guests so they get an address on the new network. Rerunning it is
+safe. It never changes the host: if `vmbr0` isn't VLAN-aware, it skips the
+guests that need a tag and says so. Making the bridge VLAN-aware is
+proxmox-infra's job (its docs/NETWORK.md).
 
 ## AdGuard Home (DNS)
 
@@ -627,6 +646,15 @@ mise run secrets:token
 ```
 
 It replaces the saved token and checks that Bitwarden accepts it.
+
+If tasks still fail with `invalid_client` after that, an old token is exported
+in your shell and wins over the saved one (`secrets:token` warns about this).
+Remove the `BWS_ACCESS_TOKEN` line from your shell startup file (e.g.
+`~/.zshrc`), then run this in the same terminal:
+
+```sh
+unset BWS_ACCESS_TOKEN
+```
 
 `mise run secrets:setup` (`scripts/secrets_setup.py`) is **idempotent**. It
 creates only secrets that don't exist yet and never overwrites or rotates one,

@@ -14,12 +14,13 @@ gets the VLAN tag of its network, matched by MAC:
     doesn't stay on Default next to your UniFi gear. A tag you set by hand on an
     unassigned guest is left alone.
 Default means no tag: choose Default in devices:assign to keep a guest there.
-The host itself is never changed.
 
-If a guest needs a tag and its bridge isn't VLAN-aware yet, the bridge is made
-VLAN-aware first. That briefly reloads the host's networking; the host keeps
-its untagged address, and the script waits for the API to come back (with
-recovery steps if it doesn't).
+Guests carrying the Proxmox tag `tofu` are created by the proxmox-infra repo,
+which sets their VLAN tag itself (guest_vlans in its lan.yml). They are never
+changed here: if the network chosen for one here differs from its tag, that's
+reported as a conflict to fix in proxmox-infra (README, Proxmox).
+The host is never changed either: if a bridge isn't VLAN-aware, the guests on
+it are skipped and the host's network is left to proxmox-infra.
 
 Tag changes apply to running guests at once; changed guests are then rebooted
 (after asking) so they pick up an address on the new network.
@@ -35,7 +36,6 @@ import os
 import re
 import ssl
 import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -45,10 +45,9 @@ from unifi_api import Client  # noqa: E402
 import move_ports  # noqa: E402
 
 MAC_RX = re.compile(r"(?:^|,)(?:[a-z0-9]+=)?((?:[0-9a-f]{2}:){5}[0-9a-f]{2})(?:,|$)", re.I)
-# Bridge settings carried over when making a bridge VLAN-aware. Only keys the update call
-# accepts: GET also returns bridge_stp/bridge_fd, which the PUT rejects (Proxmox writes them itself).
-BRIDGE_KEYS = ("cidr", "gateway", "cidr6", "gateway6", "bridge_ports", "bridge_vids", "autostart",
-               "comments", "mtu")
+# Proxmox guest tag that proxmox-infra puts on every guest it creates (and owns the VLAN tag of).
+MANAGED_TAG = "tofu"
+LAN_YML = "ansible/inventory/group_vars/all/lan.yml"
 
 
 class Proxmox:
@@ -90,14 +89,9 @@ def http_error_detail(e):
     return "".join(f"\n  {k}: {str(v).strip()}" for k, v in sorted(errors.items()))
 
 
-def bridge_update(cur):
-    """The PUT body that makes the bridge `cur` (from GET) VLAN-aware and keeps the rest."""
-    data = {k: cur[k] for k in BRIDGE_KEYS if cur.get(k) not in (None, "")}
-    for v in ("", "6"):  # older hosts may report only address/netmask
-        if f"cidr{v}" not in data and cur.get(f"address{v}") and cur.get(f"netmask{v}"):
-            data[f"address{v}"], data[f"netmask{v}"] = cur[f"address{v}"], cur[f"netmask{v}"]
-    data.update(type="bridge", bridge_vlan_aware=1)
-    return data
+def managed(guest_tags):
+    """True if the guest's Proxmox tags (e.g. "tofu;web") mark it as created by proxmox-infra."""
+    return MANAGED_TAG in re.split(r"[;, ]+", (guest_tags or "").strip().lower())
 
 
 def nic_mac(value):
@@ -148,18 +142,39 @@ def plan(guests, targets, vlans, bridges, default=None, gateways=None, reserved=
     default: network for untagged NICs that have no target (None = leave them alone);
     gateways: network name -> gateway with prefix (e.g. 192.168.50.1/24); reserved: MAC -> IP.
     Containers with a wrong fixed IP are switched to DHCP (which hands out any reservation).
-    Returns (nic_changes, bridges_to_enable, notes)."""
+    Guests with g["managed"] (proxmox-infra's) are never changed; a network chosen here that
+    differs from their tag is a conflict. NICs on a bridge that isn't VLAN-aware are skipped.
+    Returns (nic_changes, conflicts, notes)."""
     gateways, reserved = gateways or {}, reserved or {}
-    changes, enable, notes = [], set(), []
+    changes, conflicts, notes = [], [], []
     for g in guests:
+        if not g["nics"]:
+            notes.append(f"{g['name']}: no network device, skipped")
         for key, value in sorted(g["nics"].items()):
             mac = nic_mac(value)
             have = nic_field(value, "tag")
             have = int(have) if have and have.isdigit() else None
             net, why = targets.get(mac), ""
+            if g.get("managed"):
+                tag = f"VLAN tag {have}" if have is not None else "no VLAN tag"
+                if net and net in vlans and vlans[net] != have:
+                    want = f"tag {vlans[net]}" if vlans[net] is not None else "no tag"
+                    conflicts.append(f"{g['name']} {key}: chosen here for {net} ({want}), but proxmox-infra gives it "
+                                     f"{tag}. Change one side: guest_vlans in proxmox-infra's {LAN_YML}, "
+                                     "or its network in `mise run devices:assign`")
+                elif net:
+                    notes.append(f"{g['name']} {key}: already on {net} (set by proxmox-infra)")
+                else:
+                    notes.append(f"{g['name']} {key}: created by proxmox-infra, which sets its {tag}; left alone")
+                continue
             if not net and default and have is None:
                 net, why = default, " (default for unassigned guests)"
             if not net:
+                if have is not None:
+                    notes.append(f"{g['name']} {key}: VLAN tag {have} set by hand and no network chosen for it, "
+                                 "left alone (choose one in `mise run devices:assign` to move it)")
+                else:
+                    notes.append(f"{g['name']} {key}: untagged (Default) and no network chosen for it, left alone")
                 continue
             if net not in vlans:
                 notes.append(f"{g['name']} {key}: network {net} not found on the controller, skipped")
@@ -171,13 +186,15 @@ def plan(guests, targets, vlans, bridges, default=None, gateways=None, reserved=
                 continue
             bridge = nic_field(value, "bridge") or "vmbr0"
             if want is not None and not bridges.get((g["node"], bridge), False):
-                enable.add((g["node"], bridge))
+                notes.append(f"{g['name']} {key}: needs {net}, but {bridge} on {g['node']} isn't VLAN-aware. The "
+                             "host's network belongs to proxmox-infra (its docs/NETWORK.md); left alone")
+                continue
             new = with_fields(value, tag=want, **(ip_fix or {}))
             if ip_fix:
                 why += f" (fixed IP {nic_field(value, 'ip')} -> {ip_fix['ip']})"
             changes.append({"guest": g, "key": key, "value": new, "net": net, "tag": want,
                             "bridge": bridge, "why": why})
-    return changes, sorted(enable), notes
+    return changes, conflicts, notes
 
 
 def collect(px):
@@ -194,30 +211,9 @@ def collect(px):
                 cfg = px.get(f"/nodes/{n}/{kind}/{g['vmid']}/config") or {}
                 nics = {k: v for k, v in cfg.items() if re.fullmatch(r"net\d+", k)}
                 guests.append({"node": n, "kind": kind, "vmid": g["vmid"], "name": g.get("name") or str(g["vmid"]),
-                               "status": g.get("status"), "nics": nics})
+                               "status": g.get("status"), "nics": nics,
+                               "managed": managed(cfg.get("tags") or g.get("tags"))})
     return guests, bridges
-
-
-def enable_vlan_aware(px, node, bridge):
-    cur = px.get(f"/nodes/{node}/network/{bridge}") or {}
-    px.call("PUT", f"/nodes/{node}/network/{bridge}", bridge_update(cur))
-    print(f"  ...  reloading networking on {node} (the host may drop for a few seconds)")
-    try:
-        px.call("PUT", f"/nodes/{node}/network", {}, timeout=60)
-    except (OSError, SystemExit):
-        pass  # the reload can cut this very connection; check below
-    for _ in range(20):
-        time.sleep(3)
-        try:
-            ok = px.call("GET", f"/nodes/{node}/network/{bridge}", timeout=5)
-        except (OSError, SystemExit):
-            continue
-        if ok and ok.get("bridge_vlan_aware"):
-            print(f"  done  {node} {bridge} is VLAN-aware")
-            return
-    sys.exit(f"{node} didn't come back with {bridge} VLAN-aware within a minute. On the Proxmox console: "
-             f"check /etc/network/interfaces (remove `bridge-vlan-aware yes` from {bridge} to undo) and run "
-             "`ifreload -a`. Nothing else was changed.")
 
 
 def main():
@@ -249,23 +245,23 @@ def main():
     px = Proxmox()
     guests, bridges = collect(px)
     default = None if a.default_network.lower() == "none" else a.default_network
-    changes, enable, notes = plan(guests, targets, vlans, bridges, default, gateways, reserved)
+    changes, conflicts, notes = plan(guests, targets, vlans, bridges, default, gateways, reserved)
+    nodes = sorted({g["node"] for g in guests})
+    print(f"Found {len(guests)} guest(s) on {', '.join(nodes) or 'no nodes'} (templates are skipped).")
     for n in notes:
         print(f"  skip  {n}")
-    for node, bridge in enable:
-        print(f"  host  {node}: make {bridge} VLAN-aware (networking reloads briefly)")
+    for c in conflicts:
+        print(f"  CONFLICT {c}")
     for ch in changes:
         g = ch["guest"]
         tag = f"tag {ch['tag']}" if ch["tag"] is not None else "no tag"
         print(f"  tag   {g['name']} ({g['kind']} {g['vmid']}) {ch['key']} -> {ch['net']} ({tag}){ch.get('why', '')}")
     if not changes:
         print("Nothing to change.")
-        return
+        sys.exit(1 if conflicts else 0)
     if not a.yes and not move_ports.confirm("Apply? Those guests lose their connection for a moment."):
         sys.exit("Nothing changed.")
 
-    for node, bridge in enable:
-        enable_vlan_aware(px, node, bridge)
     for ch in changes:
         g = ch["guest"]
         px.call("PUT", f"/nodes/{g['node']}/{g['kind']}/{g['vmid']}/config", {ch["key"]: ch["value"]})
@@ -281,6 +277,8 @@ def main():
     elif running:
         print("Not rebooted: they keep their old address until their DHCP lease renews.")
     print("\nThen run `mise run verify`.")
+    if conflicts:
+        sys.exit(f"{len(conflicts)} conflict(s) with proxmox-infra above: nothing was changed for those guests.")
 
 
 if __name__ == "__main__":
