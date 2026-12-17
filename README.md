@@ -584,7 +584,7 @@ from the CLI, and UniFi credentials come from the console.
 2. **Bitwarden Secrets Manager** (web app): create a project (e.g.
    `unifi-infra`) and give a machine account **read & write** access to it.
    If you also use [proxmox-infra](https://github.com/philng/proxmox-infra),
-   use its `proxmox-infra` machine account, so both repos share one token
+   use its shared `homelab-infra` machine account, so both repos share one token
    (proxmox-infra's `scripts/share-bitwarden-token.sh` saves it for this
    repo too). Otherwise create a machine account and an access token for it.
 3. **Everything else is scripted** by `./bootstrap.sh` (see
@@ -621,7 +621,7 @@ Use **one** of these. Every tool (the provider, `discover`, `snapshot`,
 
 If every live task fails with `[400 Bad Request] {"error":"invalid_client"}`,
 the saved access token has expired or been revoked. In the Bitwarden Secrets
-Manager web app, open the machine account (*Machine accounts → proxmox-infra
+Manager web app, open the machine account (*Machine accounts → homelab-infra
 → Access tokens*, the account shared with proxmox-infra), create a new token, then run this and paste it when asked
 (it isn't shown or kept in your shell history):
 
