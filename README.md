@@ -88,6 +88,7 @@ Common tasks:
 | Go through every device again | `mise run devices:assign -- --all` |
 | Put new Proxmox guests on their VLAN | `mise run proxmox:tags` |
 | Give a device a fixed address and name | one line in `fixed_clients`, see [Fixed addresses and names](#fixed-addresses-and-names) |
+| Let a device (e.g. a Homelab box) reach Home Assistant | one line in `haos_access`, see [Letting a device reach Home Assistant](#letting-a-device-reach-home-assistant) |
 | Re-read the controller (new AdGuard box, renamed client) | `mise run discover` |
 | See which devices may be bypassing AdGuard | `mise run dns:check` |
 | Snapshot without applying | `mise run snapshot -- --note "before firmware"` |
@@ -166,6 +167,10 @@ no policy:
    integration, for example), set `gateway_lockdown = false` in
    `site.auto.tfvars`. These are the only block policies, because the
    gateway is reachable by default.
+10. Devices you list in `haos_access` → Home Assistant, TCP 8123 by
+    default, from that device's fixed address only: allow. For a Homelab box
+    that has to talk to Home Assistant, see
+    [Letting a device reach Home Assistant](#letting-a-device-reach-home-assistant).
 
 Each allow (except towards the internet) has the console add its return
 policy, so replies get back into a zone that is otherwise blocked. You can see
@@ -180,6 +185,37 @@ The provider can't reorder policies (the console puts each new one at the
 end of its pair), so OpenTofu creates every block after every allow, and
 `mise run verify` checks the order on the console. If it reports a pair out of
 order, drag the policies into the order it prints in the Zone Matrix.
+
+#### Letting a device reach Home Assistant
+
+Homelab, Cameras and Guest can't open connections to Home Assistant on IoT
+(Trusted can). To let one device through, say a Homelab box, without opening
+the rest of its network:
+
+1. Give it a fixed address if it doesn't have one
+   (see [Fixed addresses and names](#fixed-addresses-and-names)):
+
+   ```sh
+   mise run fixed:add -- <name>
+   ```
+
+2. Add it to `haos_access` in `site.auto.tfvars`, by the same name:
+
+   ```hcl
+   haos_access = {
+     <name> = {}
+   }
+   ```
+
+   That allows TCP 8123 (Home Assistant's web UI and API) from the device's
+   address to Home Assistant's. For other ports, list them all:
+   `<name> = { ports = [8123, 22] }`.
+
+3. Plan and apply as usual. The plan adds one policy, `tofu: <name>-to-haos`.
+
+A device on Trusted or in Home Assistant's own zone needs no entry, so none is
+made. Everything else from its network to IoT stays blocked, and
+`mise run verify` still checks that.
 
 ### Intrusion prevention
 
