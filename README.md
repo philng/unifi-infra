@@ -582,8 +582,11 @@ from the CLI, and UniFi credentials come from the console.
 1. **UniFi:** Network 9.0.108 or later with Zone-Based Firewall migrated, and
    one way to log in (see [UniFi access](#unifi-access)).
 2. **Bitwarden Secrets Manager** (web app): create a project (e.g.
-   `unifi-infra`) and a machine account with **read & write** access to it,
-   then create an access token for that account.
+   `unifi-infra`) and give a machine account **read & write** access to it.
+   If you also use [proxmox-infra](https://github.com/philng/proxmox-infra),
+   use its `proxmox-infra` machine account, so both repos share one token
+   (proxmox-infra's `scripts/share-bitwarden-token.sh` saves it for this
+   repo too). Otherwise create a machine account and an access token for it.
 3. **Everything else is scripted** by `./bootstrap.sh` (see
    [Quick start](#quick-start)). All tooling is pinned in `mise.toml`
    (OpenTofu, the `bws` and `bw` Bitwarden CLIs, rclone, tflint, Python),
@@ -618,8 +621,8 @@ Use **one** of these. Every tool (the provider, `discover`, `snapshot`,
 
 If every live task fails with `[400 Bad Request] {"error":"invalid_client"}`,
 the saved access token has expired or been revoked. In the Bitwarden Secrets
-Manager web app, open the machine account (*Machine accounts → unifi-infra →
-Access tokens*), create a new token, then run this and paste it when asked
+Manager web app, open the machine account (*Machine accounts → proxmox-infra
+→ Access tokens*, the account shared with proxmox-infra), create a new token, then run this and paste it when asked
 (it isn't shown or kept in your shell history):
 
 ```sh
