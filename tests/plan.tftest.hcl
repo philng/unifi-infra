@@ -355,3 +355,47 @@ run "no_adguard_leaves_dns_alone" {
     error_message = "Without AdGuard, DHCP DNS is not touched"
   }
 }
+
+run "homelab_box_reaches_home_assistant" {
+  command = plan
+  variables {
+    fixed_clients = {
+      box   = { network = "homelab", host = 20, mac = "aa:bb:cc:00:00:20" }
+      nas   = { network = "homelab", host = 21, mac = "aa:bb:cc:00:00:21" }
+      plug  = { network = "iot", host = 30, mac = "aa:bb:cc:00:00:30" }
+      phone = { network = "trusted", host = 30, mac = "aa:bb:cc:00:00:31" }
+    }
+    haos_access = { box = {}, nas = { ports = [8123, 22] }, plug = {}, phone = {} }
+  }
+  assert {
+    condition = (
+      local.policies["box-to-haos"].src == "homelab" && local.policies["box-to-haos"].dst == "iot" &&
+      unifi_firewall_policy.allow["box-to-haos"].source.ips == tolist(["192.168.50.20"]) &&
+      unifi_firewall_policy.allow["box-to-haos"].destination.ips == tolist(["192.168.20.10"]) &&
+      unifi_firewall_policy.allow["box-to-haos"].protocol == "tcp" &&
+      unifi_firewall_policy.allow["box-to-haos"].destination.port == "8123" &&
+      unifi_firewall_policy.allow["box-to-haos"].create_allow_respond
+    )
+    error_message = "A Homelab box reaches only Home Assistant's address on TCP 8123, with replies"
+  }
+  assert {
+    condition     = unifi_firewall_policy.allow["nas-to-haos"].destination.port == "8123,22"
+    error_message = "haos_access ports are one policy per client"
+  }
+  assert {
+    condition     = !contains(keys(local.policies), "plug-to-haos") && !contains(keys(local.policies), "phone-to-haos")
+    error_message = "Clients in HA's zone or on Trusted need no policy"
+  }
+  assert {
+    condition     = contains(output.expected.default_block, ["Homelab", "IoT"]) && contains(output.expected.policies, "tofu: box-to-haos")
+    error_message = "The rest of Homelab -> IoT stays blocked by default, and verify checks the new policy"
+  }
+}
+
+run "haos_access_needs_a_fixed_client" {
+  command = plan
+  variables {
+    haos_access = { box = {} }
+  }
+  expect_failures = [var.haos_access]
+}

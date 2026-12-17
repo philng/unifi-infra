@@ -28,6 +28,8 @@
 #   9. IoT, Cameras, Guest -> AdGuard on Homelab, DNS (53) only (when AdGuard is set)
 #  10. IoT, Cameras, Homelab -> the gateway itself: only DNS, DHCP, NTP and mDNS
 #      (var.gateway_lockdown). Guest's Hotspot zone is already limited by UniFi.
+#  11. Chosen fixed clients (e.g. a Homelab box) -> Home Assistant, TCP 8123 by
+#      default (var.haos_access)
 # ---------------------------------------------------------------------------
 locals {
   home_zones = ["internal", "trusted", "iot", "cameras", "homelab"]
@@ -77,6 +79,19 @@ locals {
     }
   )
 
+  # 11. Chosen fixed clients (var.haos_access, e.g. a Homelab box) -> Home
+  #     Assistant on the listed TCP ports only, from the client's own address.
+  #     Skipped when the client shares HA's zone or is on Trusted (already allowed).
+  fixed_client_zone = { trusted = "trusted", iot = "iot", cameras = "cameras", guest = "hotspot", homelab = "homelab", default = "internal" }
+  haos_access_policies = {
+    for k, a in var.haos_access : "${k}-to-haos" => {
+      action   = "ALLOW", src = local.fixed_client_zone[var.fixed_clients[k].network], dst = var.haos.zone
+      src_ips  = [local.reservations[k].ip], dst_ips = [local.haos_ip]
+      protocol = "tcp", dst_port = join(",", [for p in a.ports : tostring(p)])
+    }
+    if !contains([var.haos.zone, "trusted"], local.fixed_client_zone[var.fixed_clients[k].network])
+  }
+
   # 9. Every network may use AdGuard (on Homelab) for DNS, and nothing else there.
   #    Trusted and Mgmt can already reach Homelab.
   adguard_policies = !local.adguard_on ? {} : {
@@ -103,7 +118,7 @@ locals {
     }
   ]...)
 
-  policies = merge(local.base_policies, local.lutron_policies, local.adguard_policies, local.gateway_policies)
+  policies = merge(local.base_policies, local.lutron_policies, local.adguard_policies, local.haos_access_policies, local.gateway_policies)
 
   # Order inside each zone pair: allows run before blocks (checked by verify).
   policy_pairs = {

@@ -137,6 +137,32 @@ variable "lutron_bridge" {
   default = {}
 }
 
+variable "haos_access" {
+  description = <<-EOT
+    Fixed clients (keys of fixed_clients) that may open connections to Home
+    Assistant, and on which TCP ports (default 8123, its web UI and API), in
+    site.auto.tfvars:
+      haos_access = { <name> = {} }
+    Each gets one allow policy from its own address to Home Assistant's, with
+    replies. Nothing is needed for a client in Home Assistant's zone (traffic
+    inside a zone is allowed) or on Trusted (it can already reach everything).
+  EOT
+  type = map(object({
+    ports = optional(list(number), [8123])
+  }))
+  default = {}
+  validation {
+    condition = alltrue([for k, a in var.haos_access :
+      length(a.ports) > 0 && alltrue([for p in a.ports : p >= 1 && p <= 65535 && floor(p) == p])
+    ])
+    error_message = "Each haos_access entry needs at least one port, a whole number from 1 to 65535."
+  }
+  validation {
+    condition     = length(setsubtract(keys(var.haos_access), keys(var.fixed_clients))) == 0
+    error_message = "Each haos_access key must be a fixed_clients name (give the device a fixed address first, see README: Fixed addresses and names)."
+  }
+}
+
 variable "adguard" {
   description = <<-EOT
     AdGuard Home (or another DNS server) on Homelab. Once its mac is known (set
