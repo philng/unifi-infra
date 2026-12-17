@@ -47,7 +47,7 @@ class Plan(unittest.TestCase):
 
     def test_unassigned_guests_default_to_homelab(self):
         guests = [guest("new", "virtio=AA:BB:CC:00:00:99,bridge=vmbr0"),
-                  guest("manual", "virtio=AA:BB:CC:00:00:98,bridge=vmbr0,tag=30"),
+                  guest("manual", "virtio=AA:BB:CC:00:00:98,bridge=vmbr0,tag=20"),
                   guest("kept", "virtio=AA:BB:CC:00:00:97,bridge=vmbr0")]
         targets = {"aa:bb:cc:00:00:97": "Default"}  # chosen in devices:assign: stays untagged
         changes, _, _ = pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): True}, default="Homelab")
@@ -55,6 +55,24 @@ class Plan(unittest.TestCase):
         self.assertIn("default", changes[0]["why"])
         # Without a default, unassigned guests are left alone.
         self.assertEqual(pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): True})[0], [])
+
+    def test_tag_1_or_unknown_tag_counts_as_default(self):
+        guests = [guest("one", "virtio=AA:BB:CC:00:00:61,bridge=vmbr0,tag=1"),
+                  guest("odd", "virtio=AA:BB:CC:00:00:62,bridge=vmbr0,tag=99")]
+        changes, _, _ = pt.plan(guests, {}, VLANS, {("pve", "vmbr0"): True}, default="Homelab")
+        self.assertEqual([(c["guest"]["name"], c["tag"]) for c in changes], [("one", 50), ("odd", 50)])
+        self.assertIn("matches no network", changes[0]["why"])
+        self.assertEqual(pt.plan(guests, {}, VLANS, {("pve", "vmbr0"): True})[0], [])
+
+    def test_skipped_guests_are_reported(self):
+        hand = guest("clone", "virtio=AA:BB:CC:00:00:77,bridge=vmbr0,tag=20")
+        bare = dict(guest("bare", QEMU), nics={})
+        changes, _, notes = pt.plan([hand, bare], {}, VLANS, {("pve", "vmbr0"): True}, default="Homelab")
+        self.assertEqual(changes, [])
+        self.assertTrue(any("clone net0: VLAN tag 20 set by hand" in n and "devices:assign" in n for n in notes))
+        self.assertIn("bare: no network device, skipped", notes)
+        _, _, notes = pt.plan([guest("vm", QEMU)], {}, VLANS, {("pve", "vmbr0"): True}, default=None)
+        self.assertIn("untagged (Default)", notes[0])
 
     def test_container_fixed_ip_follows_it(self):
         gws = {"Homelab": "192.168.50.1/24", "IoT": "192.168.20.1/24", "Default": "192.168.1.1/24"}

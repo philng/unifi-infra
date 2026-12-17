@@ -10,9 +10,10 @@ Guests that share the Proxmox host's switch port can't be moved by switch port
 gets the VLAN tag of its network, matched by MAC:
   * the network chosen in `mise run devices:assign` (device_assignments), else
   * the network of its DHCP reservation in this config (Home Assistant, AdGuard), else
-  * Homelab (--default-network), but only for NICs with no tag yet, so a new VM
-    doesn't stay on Default next to your UniFi gear. A tag you set by hand on an
-    unassigned guest is left alone.
+  * Homelab (--default-network), but only for NICs with no tag yet (or tag 1, or a
+    tag no network uses, which all leave it on Default), so a new VM doesn't stay
+    on Default next to your UniFi gear. A tag you set by hand for another network
+    on an unassigned guest is left alone.
 Default means no tag: choose Default in devices:assign to keep a guest there.
 The host itself is never changed.
 
@@ -151,15 +152,27 @@ def plan(guests, targets, vlans, bridges, default=None, gateways=None, reserved=
     Returns (nic_changes, bridges_to_enable, notes)."""
     gateways, reserved = gateways or {}, reserved or {}
     changes, enable, notes = [], set(), []
+    known = {v for v in vlans.values() if v is not None}
     for g in guests:
+        if not g["nics"]:
+            notes.append(f"{g['name']}: no network device, skipped")
         for key, value in sorted(g["nics"].items()):
             mac = nic_mac(value)
             have = nic_field(value, "tag")
             have = int(have) if have and have.isdigit() else None
             net, why = targets.get(mac), ""
-            if not net and default and have is None:
-                net, why = default, " (default for unassigned guests)"
+            # Tag 1, or a tag no network on the controller uses, leaves the guest untagged on the
+            # uplink, i.e. on Default: treat it like no tag rather than a deliberate choice.
+            stray = have is not None and have not in known
+            if not net and default and (have is None or stray):
+                net, why = default, " (default for unassigned guests" + (
+                    f"; its tag {have} matches no network, so it sat on Default)" if stray else ")")
             if not net:
+                if have is not None:
+                    notes.append(f"{g['name']} {key}: VLAN tag {have} set by hand and no network chosen for it, "
+                                 "left alone (choose one in `mise run devices:assign` to move it)")
+                else:
+                    notes.append(f"{g['name']} {key}: untagged (Default) and no network chosen for it, left alone")
                 continue
             if net not in vlans:
                 notes.append(f"{g['name']} {key}: network {net} not found on the controller, skipped")
@@ -250,6 +263,8 @@ def main():
     guests, bridges = collect(px)
     default = None if a.default_network.lower() == "none" else a.default_network
     changes, enable, notes = plan(guests, targets, vlans, bridges, default, gateways, reserved)
+    nodes = sorted({g["node"] for g in guests})
+    print(f"Found {len(guests)} guest(s) on {', '.join(nodes) or 'no nodes'} (templates are skipped).")
     for n in notes:
         print(f"  skip  {n}")
     for node, bridge in enable:

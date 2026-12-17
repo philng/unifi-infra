@@ -427,7 +427,8 @@ AdGuard → Homelab). Guests with neither, and no VLAN tag yet, go on
 **Homelab**, so a new VM doesn't sit on Default next to your UniFi gear.
 
 * To keep a guest on Default, choose Default for it in `mise run devices:assign`.
-* A tag you set by hand on an unassigned guest is left alone, and
+* A tag you set by hand for another network on an unassigned guest is left
+  alone (tag 1, or a tag no network uses, counts as Default), and
   `mise run proxmox:tags -- --default-network none` skips unassigned guests.
 * A container with a fixed IP (set in Proxmox under *Network*) would keep it
   on the new network, so `proxmox:tags` switches it to DHCP, which hands out
@@ -627,6 +628,15 @@ mise run secrets:token
 ```
 
 It replaces the saved token and checks that Bitwarden accepts it.
+
+If tasks still fail with `invalid_client` after that, an old token is exported
+in your shell and wins over the saved one (`secrets:token` warns about this).
+Remove the `BWS_ACCESS_TOKEN` line from your shell startup file (e.g.
+`~/.zshrc`), then run this in the same terminal:
+
+```sh
+unset BWS_ACCESS_TOKEN
+```
 
 `mise run secrets:setup` (`scripts/secrets_setup.py`) is **idempotent**. It
 creates only secrets that don't exist yet and never overwrites or rotates one,
