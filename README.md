@@ -427,7 +427,8 @@ AdGuard → Homelab). Guests with neither, and no VLAN tag yet, go on
 **Homelab**, so a new VM doesn't sit on Default next to your UniFi gear.
 
 * To keep a guest on Default, choose Default for it in `mise run devices:assign`.
-* A tag you set by hand on an unassigned guest is left alone, and
+* A tag you set by hand for another network on an unassigned guest is left
+  alone (tag 1, or a tag no network uses, counts as Default), and
   `mise run proxmox:tags -- --default-network none` skips unassigned guests.
 * A container with a fixed IP (set in Proxmox under *Network*) would keep it
   on the new network, so `proxmox:tags` switches it to DHCP, which hands out
