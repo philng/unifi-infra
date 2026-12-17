@@ -167,7 +167,7 @@ description = "Save the Proxmox API URL and token in Bitwarden (for proxmox:tags
 run = "./bin/bws-creds python3 scripts/proxmox_secret.py"
 
 [tasks."proxmox:tags"]
-description = "Set Proxmox guests' VLAN tags from devices:assign / reservations (makes the bridge VLAN-aware if needed); asks first"
+description = "Set VLAN tags of Proxmox guests proxmox-infra doesn't manage, from devices:assign / reservations; flags conflicts; asks first"
 run = "./bin/tf output -json expected | ./bin/tf-env python3 scripts/proxmox_tags.py"
 
 [tasks."secrets:adguard"]

@@ -21,3 +21,11 @@
   the README exactly. If the steps change, update the README (and
   `bootstrap.sh` / `mise.toml` to match) first, then quote it. `./bootstrap.sh`
   is the one entry point for setup and must stay safe to rerun.
+- **Proxmox is shared with the proxmox-infra repo.** Who owns what is in the
+  README under *Shared with proxmox-infra*; keep it in step with
+  proxmox-infra's CLAUDE.md and docs/NETWORK.md. In short: this repo owns
+  networks, VLAN IDs, DHCP reservations and the zone firewall; proxmox-infra
+  owns guests, the node, `vmbr0`, Proxmox users and tokens, AdGuard's config,
+  and the VLAN tag of every guest it creates (Proxmox tag `tofu`). Never
+  change those from here: `proxmox:tags` skips them and reports a conflict
+  instead, and never changes the host's network.

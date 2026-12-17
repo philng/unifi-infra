@@ -12,8 +12,9 @@ LXC = "name=eth0,bridge=vmbr0,hwaddr=AA:BB:CC:00:00:53,ip=dhcp,tag=30,type=veth"
 VLANS = {"IoT": 20, "Homelab": 50, "Default": None}
 
 
-def guest(name, nic, node="pve", kind="qemu"):
-    return {"node": node, "kind": kind, "vmid": 100, "name": name, "status": "running", "nics": {"net0": nic}}
+def guest(name, nic, node="pve", kind="qemu", managed=False):
+    return {"node": node, "kind": kind, "vmid": 100, "name": name, "status": "running", "nics": {"net0": nic},
+            "managed": managed}
 
 
 class Nic(unittest.TestCase):
@@ -30,19 +31,50 @@ class Nic(unittest.TestCase):
 
 
 class Plan(unittest.TestCase):
-    def test_tags_and_enables_bridge(self):
+    def test_tags(self):
         guests = [guest("haos", QEMU), guest("adguard", LXC, kind="lxc"), guest("other", "virtio=AA:BB:CC:00:00:99,bridge=vmbr0")]
         targets = {"aa:bb:cc:00:00:0a": "IoT", "aa:bb:cc:00:00:53": "Homelab"}
-        changes, enable, notes = pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): False})
+        changes, conflicts, notes = pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): True})
         self.assertEqual([(c["guest"]["name"], c["tag"]) for c in changes], [("haos", 20), ("adguard", 50)])
-        self.assertEqual(enable, [("pve", "vmbr0")])
+        self.assertEqual(conflicts, [])
+
+    def test_never_changes_the_bridge(self):
+        # The host's network is proxmox-infra's: a guest on a bridge that isn't VLAN-aware is skipped.
+        targets = {"aa:bb:cc:00:00:0a": "IoT"}
+        changes, conflicts, notes = pt.plan([guest("haos", QEMU)], targets, VLANS, {("pve", "vmbr0"): False})
+        self.assertEqual((changes, conflicts), ([], []))
+        self.assertIn("isn't VLAN-aware", notes[0])
+        self.assertIn("proxmox-infra", notes[0])
+        self.assertFalse(hasattr(pt, "enable_vlan_aware"))
+
+    def test_proxmox_infra_guests_are_never_changed(self):
+        untagged = guest("claude-admin", "virtio=AA:BB:CC:00:01:01,bridge=vmbr0", managed=True)
+        tagged = guest("tandoor", "virtio=AA:BB:CC:00:01:02,bridge=vmbr0,tag=50", managed=True, kind="lxc")
+        wrong = guest("haos", "virtio=AA:BB:CC:00:01:03,bridge=vmbr0,tag=50", managed=True)
+        targets = {"aa:bb:cc:00:01:02": "Homelab", "aa:bb:cc:00:01:03": "IoT"}
+        changes, conflicts, notes = pt.plan([untagged, tagged, wrong], targets, VLANS, {("pve", "vmbr0"): True},
+                                            default="Homelab")
+        self.assertEqual(changes, [])  # not even the untagged one gets the Homelab default
+        self.assertEqual(len(conflicts), 1)
+        self.assertIn("haos net0: chosen here for IoT (tag 20), but proxmox-infra gives it VLAN tag 50", conflicts[0])
+        self.assertIn("lan.yml", conflicts[0])
+        self.assertTrue(any("claude-admin net0: created by proxmox-infra" in n for n in notes))
+        self.assertTrue(any("tandoor net0: already on Homelab (set by proxmox-infra)" in n for n in notes))
+
+    def test_managed_marker(self):
+        self.assertTrue(pt.managed("tofu"))
+        self.assertTrue(pt.managed("Tofu;web"))
+        self.assertTrue(pt.managed("web tofu"))
+        self.assertFalse(pt.managed(""))
+        self.assertFalse(pt.managed(None))
+        self.assertFalse(pt.managed("tofu-test"))
 
     def test_already_tagged_and_default(self):
         guests = [guest("a", QEMU + ",tag=20"), guest("b", LXC, kind="lxc")]
         targets = {"aa:bb:cc:00:00:0a": "IoT", "aa:bb:cc:00:00:53": "Default"}
-        changes, enable, notes = pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): True})
+        changes, conflicts, notes = pt.plan(guests, targets, VLANS, {("pve", "vmbr0"): True})
         self.assertEqual([(c["guest"]["name"], c["tag"]) for c in changes], [("b", None)])
-        self.assertEqual(enable, [])
+        self.assertEqual(conflicts, [])
         self.assertIn("already on IoT", notes[0])
 
     def test_unassigned_guests_default_to_homelab(self):
@@ -91,19 +123,7 @@ class Plan(unittest.TestCase):
         self.assertIsNone(pt.lxc_ip_fix(LXC, "192.168.50.1/24"))
 
 
-class Bridge(unittest.TestCase):
-    def test_update_body(self):
-        cur = {"iface": "vmbr0", "type": "bridge", "cidr": "192.0.2.5/24", "address": "192.0.2.5",
-               "netmask": "255.255.255.0", "gateway": "192.0.2.1", "bridge_ports": "eno1",
-               "bridge_stp": "off", "bridge_fd": "0", "autostart": 1, "active": 1, "families": ["inet"]}
-        self.assertEqual(pt.bridge_update(cur), {
-            "cidr": "192.0.2.5/24", "gateway": "192.0.2.1", "bridge_ports": "eno1", "autostart": 1,
-            "type": "bridge", "bridge_vlan_aware": 1})
-
-    def test_update_body_without_cidr(self):
-        body = pt.bridge_update({"address": "192.0.2.5", "netmask": "24", "bridge_ports": "eno1"})
-        self.assertEqual((body["address"], body["netmask"]), ("192.0.2.5", "24"))
-
+class Errors(unittest.TestCase):
     def test_error_detail(self):
         import io
         import urllib.error
