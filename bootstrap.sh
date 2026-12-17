@@ -3,7 +3,7 @@
 # Safe to rerun: every step skips itself when already done.
 #   git pull && ./bootstrap.sh
 # Prereqs (manual, once): a Bitwarden Secrets Manager project + machine account
-# token (read & write; the proxmox-infra account, shared, if you use that repo), and a UniFi API key or local admin login. Nothing here
+# token (read & write; the shared homelab-infra account, if you use that repo), and a UniFi API key or local admin login. Nothing here
 # changes the network: it stops after showing the plan for you to review.
 set -euo pipefail
 cd "$(dirname "$0")"
